@@ -1,0 +1,6 @@
+{
+ "_note": "USD per 1 million tokens, on-demand list prices used for estimates. Check against https://aws.amazon.com/bedrock/pricing/ (EU cross-Region profiles can differ slightly). Token counts in the report are measured exactly.",
+ "eu.amazon.nova-pro-v1:0": {"input": 0.80, "output": 3.20},
+ "eu.amazon.nova-lite-v1:0": {"input": 0.06, "output": 0.24},
+ "eu.anthropic.claude-haiku-4-5-20251001-v1:0": {"input": 1.00, "output": 5.00}
+}

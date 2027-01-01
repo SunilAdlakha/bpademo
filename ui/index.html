@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BPADemo brand-protection agent</title>
+<style>
+  :root { --ink:#1d2433; --muted:#5d6678; --line:#dde1e8; --bg:#f6f7f9; --card:#fff; --accent:#2f5bd3; --ok:#1d7a46; --bad:#b3261e; --warn:#8a5a00; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:var(--bg); }
+  header { display:flex; align-items:center; gap:16px; padding:14px 24px; background:var(--card); border-bottom:1px solid var(--line); }
+  header h1 { font-size:17px; margin:0; font-weight:650; }
+  header .who { margin-left:auto; color:var(--muted); font-size:13px; text-align:right; }
+  nav { display:flex; gap:4px; padding:0 24px; background:var(--card); border-bottom:1px solid var(--line); }
+  nav button { border:0; background:none; padding:12px 14px; font:inherit; color:var(--muted); cursor:pointer; border-bottom:2px solid transparent; }
+  nav button.on { color:var(--ink); border-bottom-color:var(--accent); font-weight:600; }
+  main { max-width:980px; margin:24px auto; padding:0 24px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px 20px; margin-bottom:16px; }
+  .card h2 { font-size:15px; margin:0 0 10px; }
+  label { display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; }
+  input, textarea, select { width:100%; font:inherit; padding:9px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  textarea { min-height:70px; resize:vertical; }
+  .row { display:flex; gap:12px; } .row > * { flex:1; }
+  button.primary, button.ghost, button.danger { font:inherit; padding:9px 16px; border-radius:8px; cursor:pointer; margin-top:12px; }
+  button.primary { background:var(--accent); color:#fff; border:1px solid var(--accent); }
+  button.ghost { background:#fff; color:var(--ink); border:1px solid var(--line); }
+  button.danger { background:#fff; color:var(--bad); border:1px solid #e6b8b5; }
+  button:disabled { opacity:.55; cursor:wait; }
+  .answer { white-space:pre-wrap; }
+  .meta { color:var(--muted); font-size:12.5px; margin-top:10px; }
+  .pill { display:inline-block; padding:2px 9px; border-radius:99px; font-size:12px; font-weight:600; background:#eef1f6; color:var(--muted); }
+  .pill.counterfeit, .pill.bad { background:#fbe9e7; color:var(--bad); }
+  .pill.grey, .pill.warn { background:#fff4dc; color:var(--warn); }
+  .pill.authorised, .pill.good { background:#e5f4ea; color:var(--ok); }
+  .err { color:var(--bad); }
+  ul.reasons { margin:8px 0 0 18px; padding:0; }
+  pre.notice { white-space:pre-wrap; background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:12px; font:13px/1.5 ui-monospace, Menlo, monospace; }
+  .hidden { display:none; }
+  .center { text-align:center; padding:60px 20px; }
+  #qr { margin:12px 0; }
+  code { background:var(--bg); padding:1px 5px; border-radius:4px; }
+  /* result cards: the listings the agent's tools returned */
+  .cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(215px, 1fr)); gap:12px; margin-top:14px; }
+  .lc { border:1px solid var(--line); border-radius:10px; overflow:hidden; background:#fff; display:flex; flex-direction:column; }
+  .lc .img { position:relative; height:118px; }
+  .lc .img svg { display:block; width:100%; height:100%; }
+  .lc .tag { position:absolute; left:8px; top:8px; background:rgba(255,255,255,.92); border-radius:99px; padding:1px 8px; font-size:11px; font-weight:600; color:var(--ink); }
+  .lc .mkt { position:absolute; right:8px; top:8px; background:rgba(29,36,51,.82); color:#fff; border-radius:99px; padding:1px 8px; font-size:11px; }
+  .lc .body { padding:10px 12px 12px; display:flex; flex-direction:column; gap:4px; flex:1; }
+  .lc .t { font-weight:650; font-size:14px; line-height:1.3; }
+  .lc .sub { color:var(--muted); font-size:12.5px; line-height:1.35; }
+  .lc .price { display:flex; align-items:baseline; gap:8px; margin-top:4px; }
+  .lc .price b { font-size:17px; }
+  .lc .price s { color:var(--muted); font-size:12.5px; }
+  .lc .foot { margin-top:auto; padding-top:6px; color:var(--muted); font-size:11.5px; display:flex; justify-content:space-between; gap:6px; }
+  .cards-h { margin:16px 0 0; font-size:13px; color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Brand-protection agent <span class="pill">demo</span></h1>
+  <div class="who" id="who"></div>
+</header>
+<nav id="tabs" class="hidden">
+  <button data-tab="ask" class="on">Ask</button>
+  <button data-tab="triage">Triage a seller</button>
+  <button data-tab="approvals">Approvals</button>
+  <button data-tab="security">Security</button>
+</nav>
+<main>
+  <section id="signin" class="card center">
+    <h2>Sign in to your brand owner's account</h2>
+    <p class="meta">You will be sent to the sign-in page, then back here.</p>
+    <button class="primary" id="signinBtn">Sign in</button>
+    <p class="err" id="signinErr"></p>
+  </section>
+
+  <section id="ask" class="hidden">
+    <div class="card">
+      <h2>Ask about your listings, sellers, prices or evidence</h2>
+      <textarea id="q" placeholder="For example: Which Kestrel listings were below MAP last week, and who sold them?"></textarea>
+      <button class="primary" id="askBtn">Ask</button>
+    </div>
+    <div id="askOut"></div>
+  </section>
+
+  <section id="triage" class="hidden">
+    <div class="card">
+      <h2>Triage one seller for one brand</h2>
+      <div class="row">
+        <div><label for="seller">Seller ID</label><input id="seller" placeholder="S0016"></div>
+        <div><label for="brand">Brand ID</label><input id="brand" placeholder="B_kestrel"></div>
+        <div><label for="case">Case ID (optional)</label><input id="case" placeholder="CASE-2027-001"></div>
+      </div>
+      <label><input type="checkbox" id="draft" style="width:auto" checked> If counterfeit or grey, save a draft notice for an approver</label>
+      <button class="primary" id="triageBtn">Triage</button>
+      <p class="meta">Takes about 30 seconds: the agent checks authorisation, prices and evidence, then a second model checks its verdict.</p>
+    </div>
+    <div id="triageOut"></div>
+  </section>
+
+  <section id="approvals" class="hidden">
+    <div class="card">
+      <h2>Draft notices</h2>
+      <p class="meta" id="apprNote"></p>
+      <button class="ghost" id="refreshBtn">Refresh</button>
+    </div>
+    <div id="draftList"></div>
+  </section>
+
+  <section id="security" class="hidden">
+    <div class="card">
+      <h2>MFA with an authenticator app</h2>
+      <p>Approvers need MFA on their account before they can approve a notice. Set it up once here.</p>
+      <button class="primary" id="mfaStart">Set up an authenticator app</button>
+      <div id="mfaStep" class="hidden">
+        <p>Scan this with your authenticator app, or type the key into it.</p>
+        <div id="qr"></div>
+        <p>Key: <code id="mfaKey"></code></p>
+        <label for="mfaCode">The 6-digit code your app shows</label>
+        <input id="mfaCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code">
+        <button class="primary" id="mfaVerify">Turn on MFA</button>
+      </div>
+      <p id="mfaOut"></p>
+    </div>
+  </section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+let CFG = null;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const store = {
+  get: (k) => { try { return sessionStorage.getItem(k); } catch (e) { return null; } },
+  set: (k, v) => { try { sessionStorage.setItem(k, v); } catch (e) {} },
+  del: (k) => { try { sessionStorage.removeItem(k); } catch (e) {} },
+};
+const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const claims = (t) => JSON.parse(atob(t.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+const token = () => store.get("access_token");
+const redirectUri = () => location.origin + "/";
+
+async function signIn() {
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const state = b64url(crypto.getRandomValues(new Uint8Array(16)));
+  store.set("pkce_verifier", verifier); store.set("oauth_state", state);
+  const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+  const p = new URLSearchParams({ response_type: "code", client_id: CFG.clientId, redirect_uri: redirectUri(), state,
+    scope: "openid aws.cognito.signin.user.admin", code_challenge_method: "S256", code_challenge: challenge });
+  location.assign(`${CFG.authDomain}/oauth2/authorize?${p}`);
+}
+
+async function finishSignIn(code, state) {
+  if (state !== store.get("oauth_state")) throw new Error("sign-in state did not match; try again");
+  const r = await fetch(`${CFG.authDomain}/oauth2/token`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "authorization_code", client_id: CFG.clientId, code, redirect_uri: redirectUri(), code_verifier: store.get("pkce_verifier") }) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error_description || j.error || "sign-in failed");
+  store.set("access_token", j.access_token); store.del("pkce_verifier"); store.del("oauth_state");
+  history.replaceState(null, "", "/");
+}
+
+function signOut() {
+  store.del("access_token");
+  location.assign(`${CFG.authDomain}/logout?${new URLSearchParams({ client_id: CFG.clientId, logout_uri: redirectUri() })}`);
+}
+
+function showApp() {
+  const c = claims(token());
+  if (c.exp * 1000 < Date.now()) { store.del("access_token"); return false; }
+  const groups = c["cognito:groups"] || [];
+  const tenant = (groups.find((g) => g.startsWith("BPADemo-Tenant-")) || "").replace("BPADemo-Tenant-", "") || "not linked";
+  $("who").innerHTML = `${esc(c.username)} · brand owner <b>${esc(tenant)}</b>${groups.includes("BPADemo-Approvers") ? " · approver" : ""}
+    · <a href="#" id="out">Sign out</a>`;
+  $("out").onclick = (e) => { e.preventDefault(); signOut(); };
+  $("signin").classList.add("hidden"); $("tabs").classList.remove("hidden"); tab("ask");
+  return true;
+}
+
+function tab(name) {
+  for (const b of document.querySelectorAll("nav button")) b.classList.toggle("on", b.dataset.tab === name);
+  for (const s of ["ask", "triage", "approvals", "security"]) $(s).classList.toggle("hidden", s !== name);
+  if (name === "approvals") loadDrafts();
+}
+
+async function callAgent(payload) {
+  const r = await fetch(CFG.chatUrl, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token()}` }, body: JSON.stringify(payload) });
+  const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+  if (r.status === 401) { store.del("access_token"); throw new Error("your sign-in has expired; sign in again"); }
+  return j;
+}
+
+function metaLine(t) {
+  const tools = (t.tools || []).map((c) => `${c.tool}${c.rows != null ? ` (${c.rows})` : ""}${c.error ? " (refused)" : ""}`).join(", ");
+  return `<div class="meta">Model ${esc(t.model)}${t.fell_back ? " (fallback)" : ""} · prompt ${esc(t.prompt_version)} · tools: ${esc(tools || "none")} ·
+    ${t.input_tokens ?? "?"} in / ${t.output_tokens ?? "?"} out tokens · ${t.seconds ?? "?"} s</div>`;
+}
+
+// ---- result cards (BEGIN cards) ----
+const BRAND_COLOURS = { B_kestrel: ["#c2410c", "#fde7d9"], B_lumen: ["#0e7490", "#d7f1f5"], B_otterly: ["#7c3aed", "#ece4fd"],
+  B_arcfield: ["#15803d", "#dcf3e4"], B_pixellane: ["#be185d", "#fbe1ee"], B_voltaro: ["#1d4ed8", "#dfe8fd"] };
+const FAMILY = { "Stand Mixer": "mixer", "Blender": "blender", "Kettle": "kettle", "Cast Pan": "pan", "Chef Knife": "knife",
+  "Headphones": "audio", "Earbuds": "audio", "Speaker": "speaker", "Soundbar": "speaker", "Turntable": "disc",
+  "Smartwatch": "watch", "Fitness Band": "watch", "Sport Strap": "watch", "Ring Tracker": "ring", "Charger Dock": "plug",
+  "Dog Bed": "paw", "Cat Fountain": "drop", "Feeder": "paw", "Pet Camera": "camera", "Lead Set": "paw",
+  "Bath Mat": "wave", "Towel Rail": "wave", "Shower Head": "drop", "Soap Dispenser": "drop", "Mirror Light": "bulb",
+  "Smart Bulb": "bulb", "Smart Plug": "plug", "Thermostat": "dial", "Doorbell Cam": "camera", "Hub": "dial" };
+// Original line drawings, one per product family (illustrations, not product photos)
+const GLYPH = {
+  kitchen: '<rect x="-20" y="-20" width="40" height="42" rx="8" fill="none"/>',
+  mixer: '<path d="M-28 26h40M-24 26v-6h32v6M-6 20c-10 0-14-8-14-16h28c0 8-4 16-14 16M-14-12h30c8 0 12 4 12 10v22M-14-12v-8h34" fill="none"/>',
+  blender: '<path d="M-14-30h28l-4 34h-20zM-16 4h32l2 24h-36zM-6 16h12M14-22h8v14h-6" fill="none"/>',
+  kettle: '<path d="M-22 24h44l-4-32c-1-6-6-10-12-10h-12c-6 0-11 4-12 10zM-10-18v-8h20v8M22-6c10 0 12 14 2 18M-22-2l-12-10" fill="none"/>',
+  pan: '<circle cx="-8" cy="4" r="22" fill="none"/><circle cx="-8" cy="4" r="15" fill="none"/><path d="M14 0h22" stroke-width="7" fill="none"/>',
+  knife: '<path d="M-34 14l44-30c8-5 14 0 10 6L-14 20zM-34 14l-6 6" fill="none"/>',
+  audio: '<path d="M-24 10v-6c0-30 48-30 48 0v6M-30 6h10v20h-10zM20 6h10v20h-10z" fill="none"/>',
+  speaker: '<rect x="-22" y="-26" width="44" height="52" rx="8" fill="none"/><circle cx="0" cy="8" r="11" fill="none"/><circle cx="0" cy="-14" r="4" fill="none"/>',
+  disc: '<circle cx="-4" cy="2" r="24" fill="none"/><circle cx="-4" cy="2" r="5" fill="none"/><path d="M26-24l-8 26" fill="none"/>',
+  watch: '<rect x="-14" y="-16" width="28" height="32" rx="7" fill="none"/><path d="M-10-16l3-14h14l3 14M-10 16l3 14h14l3-14M0-6v8l6 4" fill="none"/>',
+  ring: '<circle cx="0" cy="4" r="20" fill="none"/><circle cx="0" cy="4" r="13" fill="none"/><path d="M-6-18l6-8 6 8" fill="none"/>',
+  plug: '<rect x="-16" y="-10" width="32" height="30" rx="6" fill="none"/><path d="M-6-10v-14M6-10v-14M0 20v10" fill="none"/>',
+  paw: '<ellipse cx="0" cy="12" rx="14" ry="11" fill="none"/><circle cx="-18" cy="-6" r="6" fill="none"/><circle cx="-6" cy="-18" r="6" fill="none"/><circle cx="8" cy="-18" r="6" fill="none"/><circle cx="19" cy="-5" r="6" fill="none"/>',
+  drop: '<path d="M0-28C12-12 20-2 20 8a20 20 0 0 1-40 0c0-10 8-20 20-36z" fill="none"/><path d="M-8 10a8 8 0 0 0 8 8" fill="none"/>',
+  wave: '<path d="M-30-10c10-8 20 8 30 0s20 8 30 0M-30 4c10-8 20 8 30 0s20 8 30 0M-30 18c10-8 20 8 30 0s20 8 30 0" fill="none"/>',
+  bulb: '<path d="M-14 4a16 16 0 1 1 28 0c-4 5-6 8-6 14h-16c0-6-2-9-6-14zM-8 24h16M-6 30h12" fill="none"/>',
+  camera: '<rect x="-26" y="-14" width="42" height="30" rx="6" fill="none"/><circle cx="-5" cy="1" r="9" fill="none"/><path d="M16-4l12-8v24l-12-8" fill="none"/>',
+  dial: '<circle cx="0" cy="0" r="24" fill="none"/><path d="M0 0l12-10M-18 12h4M14 12h4M0-20v4" fill="none"/>',
+};
+function illustration(card) {
+  const [ink, tint] = BRAND_COLOURS[card.brand_id] || ["#475569", "#e8ecf2"];
+  const g = GLYPH[FAMILY[card.category] || "kitchen"];
+  return `<svg viewBox="0 0 240 118" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Illustration of a ${esc(card.category || "product")}">
+    <rect width="240" height="118" fill="${tint}"/><circle cx="196" cy="96" r="58" fill="${ink}" opacity=".08"/>
+    <g transform="translate(120 60)" stroke="${ink}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">${g}</g></svg>`;
+}
+function money(v) { const n = Number(v); return Number.isFinite(n) ? "$" + n.toFixed(2) : ""; }
+function cardsHtml(cards) {
+  if (!cards || !cards.length) return "";
+  const items = cards.map((c) => {
+    const below = Number(c.days_below_floor) > 0;
+    const price = c.lowest_price != null ? `<div class="price"><b>${money(c.lowest_price)}</b>${c.map_price != null ? `<s>MAP ${money(c.map_price)}</s>` : ""}</div>`
+      : c.map_price != null ? `<div class="price"><span class="sub">MAP ${money(c.map_price)}</span></div>` : c.msrp != null ? `<div class="price"><span class="sub">MSRP ${money(c.msrp)}</span></div>` : "";
+    const flag = below ? `<span class="pill bad">${esc(c.days_below_floor)} day${Number(c.days_below_floor) === 1 ? "" : "s"} below MAP${c.worst_gap_pct != null ? `, up to ${esc(Math.round(c.worst_gap_pct))}% under` : ""}</span>` : "";
+    const rating = c.seller_rating != null ? ` · ${esc(Number(c.seller_rating).toFixed(1))}★` : "";
+    return `<div class="lc"><div class="img">${illustration(c)}<span class="tag">${esc(c.category || "Product")}</span>${c.marketplace_id ? `<span class="mkt">${esc(c.marketplace_id)}</span>` : ""}</div>
+      <div class="body"><div class="t">${esc(c.product_title || c.title || c.product_id || "")}</div>
+        ${c.title && c.title !== c.product_title ? `<div class="sub">Listed as: ${esc(c.title)}</div>` : ""}
+        <div class="sub">${esc(c.seller_name || c.seller_id || "")}${c.seller_name && c.seller_id ? ` (${esc(c.seller_id)})` : ""}${rating}</div>
+        ${price}${flag ? `<div>${flag}</div>` : ""}
+        <div class="foot"><span>${esc(c.listing_id)}</span><span>illustration, not a photo</span></div></div></div>`;
+  }).join("");
+  return `<p class="cards-h">Listings the agent looked at (${cards.length}), from its tool results</p><div class="cards">${items}</div>`;
+}
+// ---- result cards (END cards) ----
+
+async function ask() {
+  const q = $("q").value.trim(); if (!q) return;
+  $("askBtn").disabled = true;
+  const out = document.createElement("div"); out.className = "card"; out.innerHTML = `<b>${esc(q)}</b><p class="meta">Thinking...</p>`;
+  $("askOut").prepend(out);
+  try {
+    const t = await callAgent({ prompt: q });
+    out.innerHTML = `<b>${esc(q)}</b><div class="answer">${esc(t.answer || t.error || "(no answer)")}</div>${t.error ? "" : cardsHtml(t.cards) + metaLine(t)}`;
+  } catch (e) { out.innerHTML = `<b>${esc(q)}</b><p class="err">${esc(e.message)}</p>`; }
+  $("askBtn").disabled = false;
+}
+
+function verdictCard(t) {
+  const v = t.triage || {}, j = t.judge || {}, d = t.draft || {};
+  const draft = d.draft_id ? `<p>Draft notice <b>${esc(d.draft_id)}</b>: ${esc(d.status)}${d.created === false ? " (already existed)" : ""}. An approver decides in Approvals.</p>`
+    : d.skipped ? `<p class="meta">${esc(d.skipped)}</p>` : d.error ? `<p class="err">Draft not saved: ${esc(d.error)}</p>` : "";
+  return `<h2>${esc(v.seller_id)} for ${esc(v.brand_id)}: <span class="pill ${esc(v.verdict)}">${esc(v.verdict)}</span> confidence ${esc(v.confidence)}${t.guard ? ` <span class="pill warn" title="${esc(t.guard.reason)}">changed by a rule from ${esc(t.guard.changed_from)}</span>` : ""}</h2>
+    <p>Recommended: <b>${esc((v.recommended_action || "").replace(/_/g, " "))}</b>${v.manipulation_attempt_seen ? ' · <span class="pill bad">manipulation attempt seen</span>' : ""}</p>
+    <ul class="reasons">${(v.reasons || []).map((r) => `<li>${esc(r)}</li>`).join("")}</ul>
+    <p>Judge (${esc((j.model || "").split(".").slice(-1)[0].split("-").slice(0, 3).join(" "))}): ${j.agrees === true ? '<span class="pill good">agrees</span>' : j.agrees === false ? '<span class="pill bad">disagrees</span>' : '<span class="pill">no verdict</span>'}
+      confidence ${esc(j.confidence)} · ${esc(j.note || j.error || "")}${j.guardrail ? ` <span class="meta">(${esc(j.guardrail)})</span>` : ""}</p>${draft}${cardsHtml(t.cards)}${metaLine(t)}`;
+}
+
+async function triage() {
+  const seller = $("seller").value.trim(), brand = $("brand").value.trim(), caseId = $("case").value.trim();
+  if (!seller || !brand) return;
+  $("triageBtn").disabled = true;
+  const out = document.createElement("div"); out.className = "card"; out.innerHTML = `<p class="meta">Triaging ${esc(seller)} for ${esc(brand)}...</p>`;
+  $("triageOut").prepend(out);
+  try {
+    const payload = { triage: { seller_id: seller, brand_id: brand }, draft: $("draft").checked };
+    if (caseId) payload.case_id = caseId;
+    const t = await callAgent(payload);
+    out.innerHTML = t.triage ? verdictCard(t) : `<p class="err">${esc(t.error || t.answer || "no verdict")}</p>`;
+  } catch (e) { out.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+  $("triageBtn").disabled = false;
+}
+
+async function api(path, opts = {}) {
+  const r = await fetch(CFG.apiUrl + path, { ...opts, headers: { "Content-Type": "application/json", Authorization: `Bearer ${token()}` } });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { store.del("access_token"); throw new Error("your sign-in has expired; sign in again"); }
+  return { status: r.status, body: j };
+}
+
+const STATUS = { awaiting_approval: ["waiting for an approver", "warn"], approved_ready_to_send: ["approved: ready to send", "good"],
+  rejected: ["rejected", ""], halted_by_kill_switch: ["halted by the kill switch", "bad"], expired: ["expired", ""], failed: ["failed", "bad"], drafted: ["drafted", ""] };
+
+async function loadDrafts() {
+  $("draftList").innerHTML = `<p class="meta">Loading...</p>`;
+  try {
+    const { status, body } = await api("/drafts");
+    if (status !== 200) { $("draftList").innerHTML = `<p class="err">${esc(body.error || status)}</p>`; return; }
+    $("apprNote").textContent = body.approver ? "You are an approver: you can approve (with MFA) or reject drafts you did not ask for."
+      : "You can see your brand owner's drafts. Only approvers can decide on them.";
+    $("draftList").innerHTML = body.drafts.length ? "" : `<p class="meta">No drafts yet. Triage a seller to make one.</p>`;
+    for (const d of body.drafts) {
+      const [label, cls] = STATUS[d.status] || [d.status, ""];
+      const card = document.createElement("div"); card.className = "card";
+      card.innerHTML = `<h2>${esc(d.draft_id)} <span class="pill ${cls}">${esc(label)}</span></h2>
+        <p><b>${esc(d.seller_name)}</b> (${esc(d.seller_id)}) · ${esc(d.brand_id)} · verdict <span class="pill ${esc(d.verdict)}">${esc(d.verdict)}</span>
+          confidence ${esc(d.confidence)} · judge ${d.judge_agrees ? "agrees" : "does not agree"}, confidence ${esc(d.judge_confidence)}</p>
+        <p class="meta">${esc(d.judge_note)}</p>
+        <ul class="reasons">${(d.reasons || []).map((r) => `<li>${esc(r)}</li>`).join("")}</ul>
+        <pre class="notice">${esc(d.notice_text)}</pre>
+        <p class="meta">Asked for by ${esc(d.requested_by)} on ${esc(d.created_at)} · prompt ${esc(d.prompt_version)} · ${esc(d.model)}
+          ${d.approver ? ` · decided by ${esc(d.approver)}${d.decision_comment ? `: "${esc(d.decision_comment)}"` : ""}` : ""}</p>`;
+      if (body.approver && d.status === "awaiting_approval") {
+        const box = document.createElement("div");
+        box.innerHTML = `<label>Comment for the audit record</label><input class="comment" placeholder="Why you decided this way">
+          <button class="primary">Approve</button> <button class="danger">Reject</button><p class="out"></p>`;
+        const [ok, no] = box.querySelectorAll("button");
+        const decide = async (decision) => {
+          ok.disabled = no.disabled = true;
+          const { status, body: b } = await api("/decision", { method: "POST", body: JSON.stringify({ draft_id: d.draft_id, decision, comment: box.querySelector(".comment").value }) });
+          box.querySelector(".out").innerHTML = status === 200 ? `Done: ${esc(b.status)}. Refreshing...` : `<span class="err">${esc(b.error || status)}</span>`;
+          if (status === 200) setTimeout(loadDrafts, 2500); else ok.disabled = no.disabled = false;
+        };
+        ok.onclick = () => decide("approve"); no.onclick = () => decide("reject");
+        card.appendChild(box);
+      }
+      $("draftList").appendChild(card);
+    }
+  } catch (e) { $("draftList").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+}
+
+async function cognito(target, body) {
+  const r = await fetch(`https://cognito-idp.${CFG.region}.amazonaws.com/`, { method: "POST",
+    headers: { "Content-Type": "application/x-amz-json-1.1", "X-Amz-Target": `AWSCognitoIdentityProviderService.${target}` }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.message || j.__type || `HTTP ${r.status}`);
+  return j;
+}
+
+async function mfaStart() {
+  $("mfaOut").textContent = "";
+  try {
+    const { SecretCode } = await cognito("AssociateSoftwareToken", { AccessToken: token() });
+    const c = claims(token());
+    const uri = `otpauth://totp/${encodeURIComponent("BPADemo:" + c.username)}?secret=${SecretCode}&issuer=BPADemo`;
+    $("mfaKey").textContent = SecretCode; $("qr").innerHTML = "";
+    if (window.QRCode) new QRCode($("qr"), { text: uri, width: 180, height: 180 });
+    $("mfaStep").classList.remove("hidden");
+  } catch (e) { $("mfaOut").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+
+async function mfaVerify() {
+  try {
+    const r = await cognito("VerifySoftwareToken", { AccessToken: token(), UserCode: $("mfaCode").value.trim(), FriendlyDeviceName: "Authenticator" });
+    if (r.Status !== "SUCCESS") throw new Error("the code was not accepted; try the next one");
+    await cognito("SetUserMFAPreference", { AccessToken: token(), SoftwareTokenMfaSettings: { Enabled: true, PreferredMfa: true } });
+    $("mfaStep").classList.add("hidden");
+    $("mfaOut").innerHTML = `<span class="pill good">MFA is on</span> From your next sign-in you will be asked for a code. You can now approve notices.`;
+  } catch (e) { $("mfaOut").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+
+(async function start() {
+  try {
+    CFG = await (await fetch("/config.json", { cache: "no-store" })).json();
+    $("signinBtn").onclick = signIn;
+    for (const b of document.querySelectorAll("nav button")) b.onclick = () => tab(b.dataset.tab);
+    $("askBtn").onclick = ask; $("triageBtn").onclick = triage; $("refreshBtn").onclick = loadDrafts;
+    $("mfaStart").onclick = mfaStart; $("mfaVerify").onclick = mfaVerify;
+    const p = new URLSearchParams(location.search);
+    if (p.get("error")) throw new Error(p.get("error_description") || p.get("error"));
+    if (p.get("code")) await finishSignIn(p.get("code"), p.get("state"));
+    if (token() && showApp()) return;
+  } catch (e) { $("signinErr").textContent = e.message; history.replaceState(null, "", "/"); }
+})();
+</script>
+</body>
+</html>

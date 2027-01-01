@@ -1,0 +1,312 @@
+{
+ "Comment": "BPADemo approval of one draft notice. A person decides; nothing is sent by this demo. Kill switch checked before waiting and again before approving. Every outcome is audited.",
+ "StartAt": "CheckKillSwitch",
+ "States": {
+  "CheckKillSwitch": {
+   "Type": "Task",
+   "Resource": "arn:aws:states:::lambda:invoke",
+   "Parameters": {
+    "FunctionName": "${STEPS_FN}",
+    "Payload": {
+     "action": "guard",
+     "stage": "start",
+     "tenant_id.$": "$.tenant_id",
+     "draft_id.$": "$.draft_id"
+    }
+   },
+   "ResultSelector": {
+    "halted.$": "$.Payload.halted"
+   },
+   "Retry": [
+    {
+     "ErrorEquals": [
+      "Lambda.ServiceException",
+      "Lambda.TooManyRequestsException",
+      "Lambda.SdkClientException"
+     ],
+     "IntervalSeconds": 2,
+     "MaxAttempts": 3,
+     "BackoffRate": 2
+    }
+   ],
+   "Catch": [
+    {
+     "ErrorEquals": [
+      "States.ALL"
+     ],
+     "ResultPath": "$.error",
+     "Next": "Failed"
+    }
+   ],
+   "Next": "HaltedAtStart?",
+   "ResultPath": "$.guard"
+  },
+  "HaltedAtStart?": {
+   "Type": "Choice",
+   "Choices": [
+    {
+     "Variable": "$.guard.halted",
+     "BooleanEquals": true,
+     "Next": "Halted"
+    }
+   ],
+   "Default": "WaitForApproval"
+  },
+  "WaitForApproval": {
+   "Type": "Task",
+   "Resource": "arn:aws:states:::lambda:invoke.waitForTaskToken",
+   "TimeoutSeconds": 604800,
+   "Parameters": {
+    "FunctionName": "${STEPS_FN}",
+    "Payload": {
+     "action": "await",
+     "tenant_id.$": "$.tenant_id",
+     "draft_id.$": "$.draft_id",
+     "token.$": "$$.Task.Token"
+    }
+   },
+   "ResultPath": "$.decision",
+   "Retry": [
+    {
+     "ErrorEquals": [
+      "Lambda.ServiceException",
+      "Lambda.TooManyRequestsException",
+      "Lambda.SdkClientException"
+     ],
+     "IntervalSeconds": 2,
+     "MaxAttempts": 3,
+     "BackoffRate": 2
+    }
+   ],
+   "Catch": [
+    {
+     "ErrorEquals": [
+      "States.Timeout"
+     ],
+     "ResultPath": "$.error",
+     "Next": "Expired"
+    },
+    {
+     "ErrorEquals": [
+      "States.ALL"
+     ],
+     "ResultPath": "$.error",
+     "Next": "Failed"
+    }
+   ],
+   "Next": "Decision?"
+  },
+  "Decision?": {
+   "Type": "Choice",
+   "Choices": [
+    {
+     "Variable": "$.decision.decision",
+     "StringEquals": "approve",
+     "Next": "CheckKillSwitchAgain"
+    }
+   ],
+   "Default": "Rejected"
+  },
+  "CheckKillSwitchAgain": {
+   "Type": "Task",
+   "Resource": "arn:aws:states:::lambda:invoke",
+   "ResultSelector": {
+    "halted.$": "$.Payload.halted"
+   },
+   "ResultPath": "$.guard",
+   "Parameters": {
+    "FunctionName": "${STEPS_FN}",
+    "Payload": {
+     "action": "guard",
+     "stage": "approve",
+     "tenant_id.$": "$.tenant_id",
+     "draft_id.$": "$.draft_id"
+    }
+   },
+   "Retry": [
+    {
+     "ErrorEquals": [
+      "Lambda.ServiceException",
+      "Lambda.TooManyRequestsException",
+      "Lambda.SdkClientException"
+     ],
+     "IntervalSeconds": 2,
+     "MaxAttempts": 3,
+     "BackoffRate": 2
+    }
+   ],
+   "Catch": [
+    {
+     "ErrorEquals": [
+      "States.ALL"
+     ],
+     "ResultPath": "$.error",
+     "Next": "Failed"
+    }
+   ],
+   "Next": "HaltedBeforeApproval?"
+  },
+  "HaltedBeforeApproval?": {
+   "Type": "Choice",
+   "Choices": [
+    {
+     "Variable": "$.guard.halted",
+     "BooleanEquals": true,
+     "Next": "Halted"
+    }
+   ],
+   "Default": "Approved"
+  },
+  "Approved": {
+   "Type": "Task",
+   "Resource": "arn:aws:states:::lambda:invoke",
+   "OutputPath": "$.Payload",
+   "Parameters": {
+    "FunctionName": "${STEPS_FN}",
+    "Payload": {
+     "action": "finalize",
+     "outcome": "approved",
+     "tenant_id.$": "$.tenant_id",
+     "draft_id.$": "$.draft_id",
+     "decision.$": "$.decision"
+    }
+   },
+   "Retry": [
+    {
+     "ErrorEquals": [
+      "States.ALL"
+     ],
+     "IntervalSeconds": 2,
+     "MaxAttempts": 3,
+     "BackoffRate": 2
+    }
+   ],
+   "Catch": [
+    {
+     "ErrorEquals": [
+      "States.ALL"
+     ],
+     "ResultPath": "$.error",
+     "Next": "Failed"
+    }
+   ],
+   "End": true
+  },
+  "Rejected": {
+   "Type": "Task",
+   "Resource": "arn:aws:states:::lambda:invoke",
+   "OutputPath": "$.Payload",
+   "Parameters": {
+    "FunctionName": "${STEPS_FN}",
+    "Payload": {
+     "action": "finalize",
+     "outcome": "rejected",
+     "tenant_id.$": "$.tenant_id",
+     "draft_id.$": "$.draft_id",
+     "decision.$": "$.decision"
+    }
+   },
+   "Retry": [
+    {
+     "ErrorEquals": [
+      "States.ALL"
+     ],
+     "IntervalSeconds": 2,
+     "MaxAttempts": 3,
+     "BackoffRate": 2
+    }
+   ],
+   "Catch": [
+    {
+     "ErrorEquals": [
+      "States.ALL"
+     ],
+     "ResultPath": "$.error",
+     "Next": "Failed"
+    }
+   ],
+   "End": true
+  },
+  "Halted": {
+   "Type": "Task",
+   "Resource": "arn:aws:states:::lambda:invoke",
+   "OutputPath": "$.Payload",
+   "Parameters": {
+    "FunctionName": "${STEPS_FN}",
+    "Payload": {
+     "action": "finalize",
+     "outcome": "halted",
+     "tenant_id.$": "$.tenant_id",
+     "draft_id.$": "$.draft_id"
+    }
+   },
+   "Retry": [
+    {
+     "ErrorEquals": [
+      "States.ALL"
+     ],
+     "IntervalSeconds": 2,
+     "MaxAttempts": 3,
+     "BackoffRate": 2
+    }
+   ],
+   "End": true
+  },
+  "Expired": {
+   "Type": "Task",
+   "Resource": "arn:aws:states:::lambda:invoke",
+   "OutputPath": "$.Payload",
+   "Parameters": {
+    "FunctionName": "${STEPS_FN}",
+    "Payload": {
+     "action": "finalize",
+     "outcome": "expired",
+     "tenant_id.$": "$.tenant_id",
+     "draft_id.$": "$.draft_id"
+    }
+   },
+   "Retry": [
+    {
+     "ErrorEquals": [
+      "States.ALL"
+     ],
+     "IntervalSeconds": 2,
+     "MaxAttempts": 3,
+     "BackoffRate": 2
+    }
+   ],
+   "End": true
+  },
+  "Failed": {
+   "Type": "Task",
+   "Resource": "arn:aws:states:::lambda:invoke",
+   "ResultPath": "$.final",
+   "Parameters": {
+    "FunctionName": "${STEPS_FN}",
+    "Payload": {
+     "action": "finalize",
+     "outcome": "failed",
+     "tenant_id.$": "$.tenant_id",
+     "draft_id.$": "$.draft_id",
+     "error.$": "$.error"
+    }
+   },
+   "Retry": [
+    {
+     "ErrorEquals": [
+      "States.ALL"
+     ],
+     "IntervalSeconds": 2,
+     "MaxAttempts": 3,
+     "BackoffRate": 2
+    }
+   ],
+   "Next": "Fail"
+  },
+  "Fail": {
+   "Type": "Fail",
+   "Error": "ApprovalFlowFailed",
+   "Cause": "A step failed; see the audit record and the execution history."
+  }
+ }
+}

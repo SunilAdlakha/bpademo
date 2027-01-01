@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.venv/
+# generated at deploy time, never committed
+data/
+parquet/
+evidence/
+eval/results/
+traces/
+*.log
+*.zip
+*.mp4
+.env
+*.pem
+config/local.env
