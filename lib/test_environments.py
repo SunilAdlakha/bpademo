@@ -84,7 +84,8 @@ def main():
                     if re.match(r"^[A-Za-z_]\w*=", l))
     for env in (None, "prod"):
         rc, prod, err = names(env, stub)
-        changed = {k: (snapshot[k], prod.get(k)) for k in snapshot if prod.get(k) != snapshot[k]}
+        # EXPECTED_ACCOUNT is the account from config/local.env, not a name: it differs on every machine.
+        changed = {k: (snapshot[k], prod.get(k)) for k in snapshot if k != "EXPECTED_ACCOUNT" and prod.get(k) != snapshot[k]}
         check(f"BPADEMO_ENV={env or '(unset)'}: all {len(snapshot)} production names as before", rc == 0 and not changed,
               err or changed)
 
