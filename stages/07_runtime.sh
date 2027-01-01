@@ -98,6 +98,22 @@ else
   else ok "subscription for ${ALERT_EMAIL} exists"; fi
 fi
 
+log "4b. Kill switch table ${TABLE_SETTINGS} (the agent stops when it cannot read the switch)"
+# Stage 08 owns this table; on a fresh environment it does not exist yet when the agent first starts, and the
+# agent would answer every request with "paused". Create it here with the switch off, exactly as stage 08 does.
+if aws dynamodb describe-table --table-name "$TABLE_SETTINGS" >/dev/null 2>&1; then ok "table ${TABLE_SETTINGS} exists"
+elif [ "$DRY_RUN" = 1 ]; then echo "  [dry-run] create table ${TABLE_SETTINGS} (on demand, point-in-time recovery) with ${KILL_SWITCH_KEY} off"
+else
+  # shellcheck disable=SC2046
+  aws dynamodb create-table --table-name "$TABLE_SETTINGS" --billing-mode PAY_PER_REQUEST --key-schema AttributeName=setting,KeyType=HASH \
+    --attribute-definitions AttributeName=setting,AttributeType=S --tags $(tags_kv) >/dev/null
+  aws dynamodb wait table-exists --table-name "$TABLE_SETTINGS"
+  aws dynamodb update-continuous-backups --table-name "$TABLE_SETTINGS" --point-in-time-recovery-specification PointInTimeRecoveryEnabled=true >/dev/null
+  aws dynamodb put-item --table-name "$TABLE_SETTINGS" --condition-expression "attribute_not_exists(setting)" \
+    --item "{\"setting\":{\"S\":\"${KILL_SWITCH_KEY}\"},\"on\":{\"BOOL\":false},\"by\":{\"S\":\"stage 07\"},\"at\":{\"S\":\"$(date -u +%FT%TZ)\"}}" >/dev/null 2>&1 || true
+  created "table ${TABLE_SETTINGS} with the kill switch off (stage 08 keeps it)"
+fi
+
 log "5. Runtime ${RUNTIME_NAME} (endpoint '${ENDPOINT}')"
 ENV_JSON=$(python3 -c 'import json,sys; print(json.dumps(dict(zip(sys.argv[1::2], sys.argv[2::2]))))' \
   GATEWAY_URL "$GATEWAY_URL" GUARDRAIL_ID "$GID" GUARDRAIL_VERSION "$GVER" MODEL_PRIMARY "$MODEL_PRIMARY" \
