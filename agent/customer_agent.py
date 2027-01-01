@@ -20,7 +20,7 @@ Our brands: Kestrel (B_kestrel), Lumen (B_lumen), Otterly (B_otterly)."""
 
 
 def param(name):
-    return boto3.client("ssm", region_name=REGION).get_parameter(Name=f"/BPADemo/{name}")["Parameter"]["Value"]
+    return boto3.client("ssm", region_name=REGION).get_parameter(Name=f"{os.environ.get('BPADEMO_PARAM_ROOT', '/BPADemo')}/{name}")["Parameter"]["Value"]
 
 
 def machine_token():

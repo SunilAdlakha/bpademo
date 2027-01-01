@@ -4,13 +4,23 @@
 # Convention
 #   - Every name starts with "BPADemo" (or "bpademo" where AWS requires lowercase:
 #     S3 and S3 Vectors buckets, Glue databases, ECR repositories, the Cognito domain).
-#   - AgentCore names allow no hyphens, so they use "BPADemo_".
+#   - AgentCore names allow no hyphens, so they use "BPADemo_" (PREFIX_AC).
+#   - Staging (BPADEMO_ENV=stg) uses BPADemo-stg / bpademo-stg / BPADemo_stg (see Environment below).
 #   - Every resource that supports tags carries Project=BPADemo and Stage=<NN>.
 #   - IDs that later stages need are saved in Parameter Store under /BPADemo/...
 
-PREFIX="BPADemo"
-PREFIX_LC="bpademo"
-TAG_PROJECT="BPADemo"
+# ---- Environment (stage F03) ----
+# BPADEMO_ENV=prod (the default) is the live app. BPADEMO_ENV=stg builds a separate copy in the same account for
+# trying changes first: every name gains "-stg" ("_stg" for AgentCore), so the two never share a resource, and a
+# staging role can only reach staging resources. Cognito groups and the OAuth scope keep their names: they live
+# inside each environment's own user pool.
+BPADEMO_ENV="${BPADEMO_ENV:-prod}"
+case "$BPADEMO_ENV" in
+  prod) PREFIX="BPADemo";     PREFIX_LC="bpademo";     PREFIX_AC="BPADemo";     GLUE_DB="bpademo" ;;
+  stg)  PREFIX="BPADemo-stg"; PREFIX_LC="bpademo-stg"; PREFIX_AC="BPADemo_stg"; GLUE_DB="bpademo_stg" ;;
+  *) echo "STOPPED: BPADEMO_ENV must be prod or stg, not '${BPADEMO_ENV}'" >&2; exit 1 ;;
+esac
+TAG_PROJECT="${PREFIX}"           # Project=BPADemo or Project=BPADemo-stg: listing and teardown never mix them
 EXPECTED_REGION="eu-north-1"      # the organisation's region policy allows full use only here
 # The target account is not kept in the repository: set BPADEMO_ACCOUNT, or write it in config/local.env
 # (ignored by git; copy config/local.env.example).
@@ -22,6 +32,11 @@ REGION="${AWS_REGION:-${AWS_DEFAULT_REGION:-$EXPECTED_REGION}}"
 export AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION"
 ACCOUNT="$(aws sts get-caller-identity --query Account --output text)"
 PARAM_ROOT="/${PREFIX}"
+# ---- Stage 13: AWS Context (Ireland) ----
+CTX_BUCKET_PREFIX="${PREFIX_LC}-context"    # + -<account>-<region>
+CTX_GLUE_PREFIX="${GLUE_DB}_ctx_"           # + <tenant>: the per-tenant Glue copies AWS Context reads
+# Passed to every Python helper and local agent run, so code outside the stage scripts uses the same names.
+export BPADEMO_ENV BPADEMO_PREFIX="$PREFIX" BPADEMO_PREFIX_LC="$PREFIX_LC" BPADEMO_PARAM_ROOT="$PARAM_ROOT"
 
 # ---- Well-Architected settings shared by every stage (see the scorecard doc, fixes 1-10) ----
 MODEL_PRIMARY="eu.amazon.nova-pro-v1:0"                       # fix 3: primary model
@@ -40,7 +55,7 @@ AUDIT_RETENTION_DAYS=30          # fix 5: Object Lock (governance mode) on the a
 
 # ---- Stage 02: data and rules ----
 DATA_BUCKET="${PREFIX_LC}-data-${ACCOUNT}-${REGION}"   # data/, parquet/, truth/, athena-results/, evidence/, eval/
-GLUE_DB="${PREFIX_LC}"
+# GLUE_DB is set with the environment above (Glue and Athena names take underscores, not hyphens)
 ATHENA_WG="${PREFIX}-Workgroup"
 
 # ---- Stage 03: evidence and RAG ----
@@ -59,12 +74,12 @@ GUARDRAIL_NAME="${PREFIX}-Guardrail"
 
 # ---- Stage 06: auth and gateway ----
 USER_POOL="${PREFIX}-UserPool"
-APPROVER_GROUP="${PREFIX}-Approvers"    # fix 10: MFA required
+APPROVER_GROUP="BPADemo-Approvers"      # fix 10: MFA required. Same name in staging: groups live inside each pool
 COGNITO_DOMAIN="${PREFIX_LC}-${ACCOUNT}"
 GATEWAY_NAME="${PREFIX}-Gateway"
 GATEWAY_ROLE="${PREFIX}-Gateway-Role"
 APP_CLIENT="${PREFIX}-AppClient"
-TENANT_GROUP_PREFIX="${PREFIX}-Tenant-"   # fix 1: BPADemo-Tenant-t_alpha; the token's group decides the tenant
+TENANT_GROUP_PREFIX="BPADemo-Tenant-"     # fix 1: BPADemo-Tenant-t_alpha; the token's group decides the tenant (both pools)
 TENANT_HEADER="x-bpademo-tenant"          # fix 1: set only by the interceptor, read only by the tools
 INTERCEPTOR_FN="${PREFIX}-GatewayInterceptor"
 INTERCEPTOR_ROLE="${PREFIX}-Interceptor-Role"
@@ -74,7 +89,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/tenants.sh"   # TENANT_IDS, TENANT_USERS,
 TEST_USERS="$(awk '{print $1}' <<<"$TENANT_USERS" | tr '\n' ' ')bpademo-nogroup"
 
 # ---- Stage 07: agent runtime, observability ----
-RUNTIME_NAME="${PREFIX}_Agent"
+RUNTIME_NAME="${PREFIX_AC}_Agent"
 AGENT_ROLE="${PREFIX}-Agent-Role"
 ECR_REPO="${PREFIX_LC}-agent"
 PROMPT_VERSION_PARAM="agent/prompt_version"   # fix 4: recorded in every trace
@@ -107,8 +122,8 @@ CHAT_FN="${PREFIX}-ChatBackend"
 UI_ROLE="${PREFIX}-UI-Role"
 
 # ---- Stage 10: customer agent ----
-CUSTOMER_RUNTIME="${PREFIX}_CustomerAgent"   # (the customer's agent runs anywhere; here, in CloudShell)
-MCP_RUNTIME="${PREFIX}_McpServer"            # the BPA agent as an MCP server for customers' agents
+CUSTOMER_RUNTIME="${PREFIX_AC}_CustomerAgent"   # (the customer's agent runs anywhere; here, in CloudShell)
+MCP_RUNTIME="${PREFIX_AC}_McpServer"            # the BPA agent as an MCP server for customers' agents
 MCP_ROLE="${PREFIX}-McpServer-Role"
 CUSTOMER_CLIENT="${PREFIX}-Customer-${CUSTOMER_TENANT}" # machine identity (client credentials) for that tenant's own agent
 CUSTOMER_SECRET="${PREFIX}/Customer-${CUSTOMER_TENANT}" # Secrets Manager: that client's ID and secret

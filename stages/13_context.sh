@@ -65,7 +65,7 @@ if [ "$DRY_RUN" = 0 ] && [ "$SKIP_WAIT" = 0 ]; then
 fi
 
 log "3. Stockholm: the ask_context tool"
-CTX_BUCKET="bpademo-context-${ACCOUNT}-${CTX_REGION}"
+CTX_BUCKET="${CTX_BUCKET_PREFIX}-${ACCOUNT}-${CTX_REGION}"
 # One Agent Context per tenant with context true in tenants/<id>/tenant.json (stage F02).
 CMAP=""; ARNS=""
 for t in $CTX_TENANTS; do
@@ -86,7 +86,7 @@ POLICY=$(cat <<EOF
   "context:TraverseAgentContext","context:ExecuteSql","context:GetAgentContext"],"Resource":[${ARNS}]},
  {"Sid":"ReadTheIrelandCopyOnly","Effect":"Allow","Action":["glue:GetDatabase","glue:GetTable","glue:GetTables",
   "glue:GetPartition","glue:GetPartitions"],"Resource":["arn:aws:glue:${CTX_REGION}:${ACCOUNT}:catalog",
-  "arn:aws:glue:${CTX_REGION}:${ACCOUNT}:database/bpademo_ctx_*","arn:aws:glue:${CTX_REGION}:${ACCOUNT}:table/bpademo_ctx_*/*"]},
+  "arn:aws:glue:${CTX_REGION}:${ACCOUNT}:database/${CTX_GLUE_PREFIX}*","arn:aws:glue:${CTX_REGION}:${ACCOUNT}:table/${CTX_GLUE_PREFIX}*/*"]},
  {"Sid":"ReadTheIrelandObjects","Effect":"Allow","Action":["s3:GetObject"],"Resource":"arn:aws:s3:::${CTX_BUCKET}/*"},
  {"Sid":"ListTheIrelandBucket","Effect":"Allow","Action":["s3:ListBucket","s3:GetBucketLocation"],"Resource":"arn:aws:s3:::${CTX_BUCKET}"}]}
 EOF

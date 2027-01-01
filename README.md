@@ -38,7 +38,23 @@ The factory (see the design doc) adds these. Each arrives as a pull request on `
 | Stage | What | Status |
 |---|---|---|
 | F01 | Repository on GitHub, `main` protected, secret scanning, Dependabot and CodeQL, AWS CodeConnections `BPADemo-GitHub` | Done |
-| F02 | Tenants as config: `tenants/<tenant_id>/tenant.json`, read by `tenants/tenants.py` and `lib/tenants.sh`; `new_tenant.py` and `test_tenants.py`. Same data and behaviour as before (see `tenants/README.md`) | Built, in review |
+| F02 | Tenants as config: `tenants/<tenant_id>/tenant.json`, read by `tenants/tenants.py` and `lib/tenants.sh`; `new_tenant.py` and `test_tenants.py`. Same data and behaviour as before (see `tenants/README.md`) | Done (PR #1) |
+| F03 | Staging environment: `BPADEMO_ENV=stg` gives every resource its own `BPADemo-stg` name in the same account; `lib/test_environments.py` proves production names are unchanged and the two never overlap | Built, in review |
+
+## Environments
+
+Every stage runs against production unless told otherwise. Staging is a full second copy with its own names,
+parameters, user pool, data and site, in the same account and region:
+
+```bash
+BPADEMO_ENV=stg ./stages/02_data.sh --dry-run     # staging: BPADemo-stg-..., bpademo-stg-..., BPADemo_stg_..., /BPADemo-stg/
+./stages/02_data.sh --dry-run                     # production, as before
+```
+
+Each stage prints which environment it is in. Staging resources are tagged `Project=BPADemo-stg`, so
+`list_resources.sh` and `teardown.sh` with the default environment never see them, and the reverse.
+Cognito group names (`BPADemo-Tenant-*`, `BPADemo-Approvers`), test user names and the OAuth scope are the same
+in both: they live inside each environment's own user pool.
 
 ## Well-Architected requirements by stage
 

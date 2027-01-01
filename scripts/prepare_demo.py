@@ -34,7 +34,7 @@ results = []
 
 def param(name):
     try:
-        return ssm.get_parameter(Name=f"/BPADemo/{name}")["Parameter"]["Value"]
+        return ssm.get_parameter(Name=f"{os.environ.get('BPADEMO_PARAM_ROOT', '/BPADemo')}/{name}")["Parameter"]["Value"]
     except ssm.exceptions.ParameterNotFound:
         return ""
 
@@ -57,7 +57,7 @@ def main():
         sys.exit("STOPPED: stages 06-07 have not run (identity or runtime parameters missing)")
 
     print("== 1. Kill switch")
-    table = os.environ.get("TABLE_SETTINGS", "BPADemo-Settings")
+    table = os.environ.get("TABLE_SETTINGS", os.environ.get("BPADEMO_PREFIX", "BPADemo") + "-Settings")
     item = boto3.client("dynamodb", region_name=REGION).get_item(
         TableName=table, Key={"setting": {"S": "kill_switch"}}, ConsistentRead=True).get("Item", {})
     on = item.get("on", {}).get("BOOL", False)

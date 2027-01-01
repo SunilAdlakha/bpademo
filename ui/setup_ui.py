@@ -7,13 +7,13 @@ Stage 09 setup steps (boto3). Each prints KEY=value lines for the stage script, 
   url     the chat function's URL (CORS for the site only); the agent Runtime checks every token
   client  the BPADemo app client: sign-in with the code flow and PKCE, callback and sign-out to the site
 """
-import argparse, json, sys, time
+import argparse, json, os, sys, time
 
 import boto3
 
 CACHING_DISABLED = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"   # AWS managed cache policy
 SECURITY_HEADERS = "67f7725c-6f97-4210-82d7-5512b31e9d03"   # AWS managed response headers policy
-COMMENT = "BPADemo"
+COMMENT = os.environ.get("BPADEMO_PREFIX", "BPADemo")   # finds this environment's distribution (BPADemo or BPADemo-stg)
 
 
 def say(*a):
