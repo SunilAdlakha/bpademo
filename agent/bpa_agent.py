@@ -288,7 +288,7 @@ def tool_calls(messages):
                     j = json.loads(text)
                     c["rows"] = j.get("row_count")
                     c["cards"] = cards_from(j)
-                    if short == "seller_authorisation":
+                    if c["tool"] == "seller_authorisation":   # this result's own tool: the model may call several at once
                         c["auth"] = [{k: r.get(k) for k in ("brand_id", "seller_id", "status", "valid_to")}
                                      for r in (j.get("rows") or []) if isinstance(r, dict)]
                     if "error" in j:

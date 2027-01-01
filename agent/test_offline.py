@@ -213,6 +213,29 @@ def main():
           and t["answer"] == "Below the floor that applies.", f"{seen} {t.get('tools')}")
     A._context.clear(); A.CONTEXT_MAP.clear()
 
+    # 5. F03 (found in staging): the model calls several tools in one turn. Each result must be matched to its own
+    #    tool, or seller_authorisation's rows are lost and the stage 16 rule turns every authorised seller grey.
+    def use(i, name, args): return {"toolUse": {"toolUseId": i, "name": f"{name.title().replace('_', '')}___{name}", "input": args}}
+    def res(i, body): return {"toolResult": {"toolUseId": i, "status": "success", "content": [{"text": json.dumps(body)}]}}
+    auth_row = {"brand_id": "B_kestrel", "seller_id": "S0019", "status": "authorised", "valid_to": None}
+    messages = [{"role": "assistant", "content": [
+                    use("a", "seller_authorisation", {"seller_id": "S0019", "brand_id": "B_kestrel"}),
+                    use("b", "search_listings", {"brand_id": "B_kestrel", "seller_id": "S0019"}),
+                    use("c", "search_evidence", {"query": "S0019 Kestrel reviews"})]},
+                {"role": "user", "content": [
+                    res("a", {"row_count": 1, "rows": [auth_row]}),
+                    res("b", {"row_count": 2, "rows": [{"listing_id": "L000087"}, {"listing_id": "L000059"}]}),
+                    res("c", {"row_count": 1, "rows": [{"doc": "genuine"}]})]}]
+    calls = B.tool_calls(messages)
+    check("parallel tool calls: each result is matched to its own tool",
+          [(c["tool"], c.get("rows")) for c in calls] == [("seller_authorisation", 1), ("search_listings", 2), ("search_evidence", 1)],
+          [(c["tool"], c.get("rows")) for c in calls])
+    check("parallel tool calls: the authorisation record is kept", (calls[0].get("auth") or [{}])[0].get("status") == "authorised",
+          calls[0].get("auth"))
+    tri = {"seller_id": "S0019", "brand_id": "B_kestrel", "verdict": "authorised", "confidence": 0.9, "reasons": []}
+    check("parallel tool calls: a genuinely authorised seller stays authorised", B.guard_verdict(tri, calls) is None
+          and tri["verdict"] == "authorised", tri)
+
 
     for name, ok in results:
         print(f"  {'PASS' if ok else 'FAIL'}  {name}")
