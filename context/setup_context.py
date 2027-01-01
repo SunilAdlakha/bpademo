@@ -24,7 +24,9 @@ from botocore.exceptions import ClientError
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import catalog  # noqa: E402
 
-P = "/BPADemo/context"
+PREFIX = os.environ.get("BPADEMO_PREFIX", "BPADemo")          # BPADemo, or BPADemo-stg in staging (lib/names.sh)
+PREFIX_LC = os.environ.get("BPADEMO_PREFIX_LC", "bpademo")
+P = os.environ.get("BPADEMO_PARAM_ROOT", "/BPADemo") + "/context"
 
 
 def log(msg):
@@ -35,14 +37,14 @@ class Ctx:
     def __init__(self, a):
         self.a, self.r, self.dry = a, a.region, a.dry_run
         self.acct = boto3.client("sts").get_caller_identity()["Account"]
-        self.bucket = a.bucket or f"bpademo-context-{self.acct}-{self.r}"
+        self.bucket = a.bucket or f"{PREFIX_LC}-context-{self.acct}-{self.r}"
         self.s3 = boto3.client("s3", region_name=self.r)
         self.glue = boto3.client("glue", region_name=self.r)
         self.cx = boto3.client("context", region_name=self.r)
         self.iam = boto3.client("iam")
         self.ssm = boto3.client("ssm", region_name=a.home_region)
         self.tenants = a.tenants.split(",")
-        self.tags = {"Project": "BPADemo", "Stage": "13"}
+        self.tags = {"Project": PREFIX, "Stage": "13"}
 
     # Parameter Store (home region)
     def put(self, k, v):
@@ -102,7 +104,7 @@ class Ctx:
             if self.dry:
                 log(f"  [dry-run] database {db}: tables {', '.join(catalog.TABLES)}"); continue
             try:
-                self.glue.create_database(DatabaseInput={"Name": db, "Description": f"BPADemo copy of {t}'s data for AWS Context"},
+                self.glue.create_database(DatabaseInput={"Name": db, "Description": f"{PREFIX} copy of {t}'s data for AWS Context"},
                                           Tags=self.tags)
             except self.glue.exceptions.AlreadyExistsException:
                 pass
@@ -147,7 +149,7 @@ class Ctx:
                                        Description="BPADemo stage 13: Glue sends catalog metadata to AWS Context",
                                        Tags=[{"Key": k, "Value": v} for k, v in self.tags.items()])["Role"]["Arn"]; new = True
         self.iam.update_assume_role_policy(RoleName=role, PolicyDocument=json.dumps(trust))
-        self.iam.put_role_policy(RoleName=role, PolicyName="BPADemo-Context-Ingest", PolicyDocument=json.dumps(pol))
+        self.iam.put_role_policy(RoleName=role, PolicyName=f"{PREFIX}-Context-Ingest", PolicyDocument=json.dumps(pol))
         log(f"  OK      role {role} {'created' if new else 'updated'}")
         if new:
             time.sleep(15)
@@ -170,7 +172,7 @@ class Ctx:
         for t in self.tenants:
             db = catalog.db_name(t)
             path = [{"level": "glueService", "id": "GLUE"}, {"level": "glueDatabase", "id": db}]
-            cname, aname = f"BPADemo-Context-{t.replace('_', '-')}", f"BPADemo-{t.replace('_', '-')}"   # AWS Context names: letters, digits, hyphens
+            cname, aname = f"{PREFIX}-Context-{t.replace('_', '-')}", f"{PREFIX}-{t.replace('_', '-')}"   # AWS Context names: letters, digits, hyphens
             if self.dry:
                 log(f"  [dry-run] connection {cname} (Glue catalog, database {db} only, caller's permissions); "
                     f"agent context {aname}"); continue
@@ -265,7 +267,7 @@ class Ctx:
             if e.response["Error"]["Code"] != "NoSuchBucket":
                 raise
         try:
-            self.iam.delete_role_policy(RoleName=self.a.role_name, PolicyName="BPADemo-Context-Ingest")
+            self.iam.delete_role_policy(RoleName=self.a.role_name, PolicyName=f"{PREFIX}-Context-Ingest")
             self.iam.delete_role(RoleName=self.a.role_name); log(f"  OK      role {self.a.role_name} deleted")
         except self.iam.exceptions.NoSuchEntityException:
             pass
@@ -292,7 +294,7 @@ def main():
     ap.add_argument("--home-region", default=os.environ.get("AWS_REGION", "eu-north-1"))
     ap.add_argument("--tenants", default=",".join(default_tenants()))
     ap.add_argument("--bucket", default="")
-    ap.add_argument("--role-name", default="BPADemo-Context-Ingestion")
+    ap.add_argument("--role-name", default=f"{PREFIX}-Context-Ingestion")
     ap.add_argument("--data", default="./data")
     ap.add_argument("--parquet", default="./parquet")
     ap.add_argument("--timeout-min", type=int, default=30)

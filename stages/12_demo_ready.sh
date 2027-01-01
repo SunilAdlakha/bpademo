@@ -100,12 +100,12 @@ else
   python3 - "$RUNTIME_ARN" "$REGION" <<'EOF' || die "checks failed (see above); roll back with ./stages/12_demo_ready.sh --rollback"
 import os, sys
 sys.path.insert(0, "lib"); sys.path.insert(0, "agent")
-import boto3
+import os, boto3
 from test_tokens import access_token
 from stage07_checks import invoke
 arn, region = sys.argv[1], sys.argv[2]
 ssm = boto3.client("ssm", region_name=region)
-p = lambda n: ssm.get_parameter(Name=f"/BPADemo/{n}")["Parameter"]["Value"]
+p = lambda n: ssm.get_parameter(Name=f"{os.environ['BPADEMO_PARAM_ROOT']}/{n}")["Parameter"]["Value"]
 tok = access_token(p("identity/user_pool_id"), p("identity/client_id"), "bpademo-alpha", region)
 ok = []
 for q, rule in [("Which Kestrel listings were below MAP last week, and who sold them?", "demo"),

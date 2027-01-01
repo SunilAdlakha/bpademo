@@ -215,7 +215,7 @@ def build_agent(model_id, tools, guardrail, system_prompt=None):
 
 def _param(name):
     try:
-        return boto3.client("ssm", region_name=REGION).get_parameter(Name=f"/BPADemo/{name}")["Parameter"]["Value"]
+        return boto3.client("ssm", region_name=REGION).get_parameter(Name=f"{os.environ.get('BPADEMO_PARAM_ROOT', '/BPADemo')}/{name}")["Parameter"]["Value"]
     except Exception:
         return ""
 

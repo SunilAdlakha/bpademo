@@ -185,14 +185,14 @@ teardown_09() {
   echo "            API ${CHAT_API}, function ${CHAT_FN} and role ${UI_ROLE}, sign-in domain ${COGNITO_DOMAIN}, your UI user, /BPADemo/ui/*"
   [ "$DRY_RUN" = 1 ] && return
   python3 - "$REGION" "$CHAT_API" <<'PY' || warn "API or CloudFront delete reported a problem"
-import sys, time, boto3
+import os, sys, time, boto3
 region, api_name = sys.argv[1], sys.argv[2]
 g = boto3.client("apigatewayv2", region_name=region)
 for a in g.get_apis()["Items"]:
     if a["Name"] == api_name:
         g.delete_api(ApiId=a["ApiId"]); print(f"  OK      API {a['ApiId']} deleted")
 cf = boto3.client("cloudfront")
-for d in [d for p in cf.get_paginator("list_distributions").paginate() for d in (p["DistributionList"].get("Items") or []) if d.get("Comment") == "BPADemo"]:
+for d in [d for p in cf.get_paginator("list_distributions").paginate() for d in (p["DistributionList"].get("Items") or []) if d.get("Comment") == os.environ.get("BPADEMO_PREFIX", "BPADemo")]:
     r = cf.get_distribution_config(Id=d["Id"]); cfg, etag = r["DistributionConfig"], r["ETag"]
     if cfg["Enabled"]:
         cfg["Enabled"] = False; etag = cf.update_distribution(Id=d["Id"], IfMatch=etag, DistributionConfig=cfg)["ETag"]
@@ -200,7 +200,7 @@ for d in [d for p in cf.get_paginator("list_distributions").paginate() for d in 
     cf.get_waiter("distribution_deployed").wait(Id=d["Id"], WaiterConfig={"Delay": 30, "MaxAttempts": 40})
     cf.delete_distribution(Id=d["Id"], IfMatch=cf.get_distribution(Id=d["Id"])["ETag"]); print(f"  OK      distribution {d['Id']} deleted")
 for o in cf.list_origin_access_controls()["OriginAccessControlList"].get("Items", []):
-    if o["Name"] == "BPADemo-UI-OAC":
+    if o["Name"] == os.environ.get("BPADEMO_PREFIX", "BPADemo") + "-UI-OAC":
         cf.delete_origin_access_control(Id=o["Id"], IfMatch=cf.get_origin_access_control(Id=o["Id"])["ETag"]); print("  OK      origin access control deleted")
 PY
   aws lambda delete-function --function-name "$CHAT_FN" 2>/dev/null && ok "${CHAT_FN} deleted"

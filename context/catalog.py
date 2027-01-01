@@ -6,6 +6,8 @@ descriptions below. They carry the business knowledge (what MAP is, when a listi
 so write them as you would explain the data to a new analyst. The answer key (_truth) and the review text are never
 copied.
 """
+import os
+
 
 RULES = ("A listing breaks MAP (minimum advertised price) on a day when its lowest advertised price that day is below "
          "the floor that applies: the product's map_price, or promo_floor on days from promo_start to promo_end "
@@ -74,7 +76,8 @@ GLUE_TYPES = {"VARCHAR": "string", "DOUBLE": "double", "DATE": "date", "BOOLEAN"
 
 
 def db_name(tenant):
-    return f"bpademo_ctx_{tenant}"
+    # bpademo_ctx_<tenant>, or bpademo_stg_ctx_<tenant> in staging (GLUE_DB in lib/names.sh)
+    return os.environ.get("BPADEMO_PREFIX_LC", "bpademo").replace("-", "_") + f"_ctx_{tenant}"
 
 
 def build(data_dir, parquet_dir, out_dir, tenants):

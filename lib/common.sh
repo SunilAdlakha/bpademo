@@ -33,6 +33,11 @@ require_context() {
     die "account is ${ACCOUNT}, expected ${EXPECTED_ACCOUNT}. Set ALLOW_OTHER_ACCOUNT=1 to override."
   fi
   printf 'Account %s, region %s, stage %s%s\n' "$ACCOUNT" "$REGION" "$STAGE" "$([ "$DRY_RUN" = 1 ] && echo ' (dry run)')"
+  if [ "$BPADEMO_ENV" = prod ]; then
+    printf 'Environment: PRODUCTION (names %s..., parameters %s/)\n' "$PREFIX" "$PARAM_ROOT"
+  else
+    printf 'Environment: %s (names %s..., parameters %s/; production is not touched)\n' "$BPADEMO_ENV" "$PREFIX" "$PARAM_ROOT"
+  fi
 }
 
 # Tags in the two shapes the AWS CLI uses.
