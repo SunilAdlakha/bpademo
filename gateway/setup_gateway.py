@@ -71,7 +71,17 @@ def main():
     if a.gateway_only:
         schemas = {}
     targets = {t["name"]: t["targetId"] for p in c.get_paginator("list_gateway_targets").paginate(gatewayIdentifier=gid) for t in p["items"]}
+    lam = boto3.client("lambda", region_name=a.region)
     for fn, s in schemas.items():
+        # On a fresh environment some tools do not exist yet (DraftNotice comes in stage 08, AskContext in
+        # stage 13). Those stages add their own target, so skip the tool here instead of failing. A tool
+        # named with --only is never skipped.
+        if not a.only and fn not in targets:
+            try:
+                lam.get_function(FunctionName=f"{a.fn_prefix}{fn}")
+            except lam.exceptions.ResourceNotFoundException:
+                print(f"  SKIP    target {fn}: Lambda {a.fn_prefix}{fn} does not exist yet (a later stage adds it)", file=sys.stderr)
+                continue
         tcfg = dict(
             description=f"BPADemo tool {s['name']}",
             targetConfiguration={"mcp": {"lambda": {"lambdaArn": f"arn:aws:lambda:{a.region}:{a.account}:function:{a.fn_prefix}{fn}",
