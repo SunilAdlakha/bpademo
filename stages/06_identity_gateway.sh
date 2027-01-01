@@ -65,13 +65,14 @@ else
   created "app client created: ${CLIENT_ID}"
 fi
 
-for g in "${TENANT_GROUP_PREFIX}t_alpha" "${TENANT_GROUP_PREFIX}t_beta" "$APPROVER_GROUP"; do
+TENANT_GROUPS=(); for t in $TENANT_IDS; do TENANT_GROUPS+=("${TENANT_GROUP_PREFIX}${t}"); done   # from tenants/ (F02)
+for g in "${TENANT_GROUPS[@]}" "$APPROVER_GROUP"; do
   if [ "$DRY_RUN" = 1 ]; then echo "  [dry-run] group ${g}"; continue; fi
   aws cognito-idp get-group --user-pool-id "$POOL_ID" --group-name "$g" >/dev/null 2>&1 \
     || { aws cognito-idp create-group --user-pool-id "$POOL_ID" --group-name "$g" --description "BPADemo" >/dev/null; created "group ${g}"; }
 done
 for u in $TEST_USERS; do
-  case "$u" in *alpha) grp="${TENANT_GROUP_PREFIX}t_alpha";; *beta) grp="${TENANT_GROUP_PREFIX}t_beta";; *) grp="";; esac
+  t=$(tenant_of_user "$u"); grp="${t:+${TENANT_GROUP_PREFIX}${t}}"
   if [ "$DRY_RUN" = 1 ]; then echo "  [dry-run] test user ${u}${grp:+ in ${grp}} (no email, password random and never stored)"; continue; fi
   if ! aws cognito-idp admin-get-user --user-pool-id "$POOL_ID" --username "$u" >/dev/null 2>&1; then
     aws cognito-idp admin-create-user --user-pool-id "$POOL_ID" --username "$u" --message-action SUPPRESS >/dev/null

@@ -31,6 +31,15 @@ All names live in `lib/names.sh`. IDs that later stages need go in Parameter Sto
 | 15 | `stages/15_content_filter.sh` | Reliability | Amazon Nova's built-in content filter sometimes stops a triage answer (4 of 8 on 1 January 2027); it now counts as a model failure and falls back to Claude Haiku, and blocked text or `<thinking>` never reaches the page. `--rollback` restores the previous agent version | Built, run |
 | 16 | `stages/16_verdict_rules.sh` | Safety | Rules in code for triage: "authorised" needs an authorised record from the tool and no manipulation attempt, or it becomes grey or insufficient evidence with a "Rule:" reason (the S0052 injection was once triaged authorised). The judge retries without the Guardrail if the injected evidence blocks its input. The page shows "changed by a rule". `--rollback` restores agent and page | Built, run |
 
+## Software factory stages
+
+The factory (see the design doc) adds these. Each arrives as a pull request on `main`.
+
+| Stage | What | Status |
+|---|---|---|
+| F01 | Repository on GitHub, `main` protected, secret scanning, Dependabot and CodeQL, AWS CodeConnections `BPADemo-GitHub` | Done |
+| F02 | Tenants as config: `tenants/<tenant_id>/tenant.json`, read by `tenants/tenants.py` and `lib/tenants.sh`; `new_tenant.py` and `test_tenants.py`. Same data and behaviour as before (see `tenants/README.md`) | Built, in review |
+
 ## Well-Architected requirements by stage
 
 From the [Well-Architected scorecard](https://claude.ai/artifact/LT5JEkD5LbBroD324wVdK4) (six pillars 3.5 of 5,

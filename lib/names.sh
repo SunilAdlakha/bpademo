@@ -68,7 +68,10 @@ TENANT_GROUP_PREFIX="${PREFIX}-Tenant-"   # fix 1: BPADemo-Tenant-t_alpha; the t
 TENANT_HEADER="x-bpademo-tenant"          # fix 1: set only by the interceptor, read only by the tools
 INTERCEPTOR_FN="${PREFIX}-GatewayInterceptor"
 INTERCEPTOR_ROLE="${PREFIX}-Interceptor-Role"
-TEST_USERS="bpademo-alpha bpademo-beta bpademo-nogroup"   # machine test users; passwords random, never stored
+# shellcheck source=tenants.sh
+source "$(dirname "${BASH_SOURCE[0]}")/tenants.sh"   # TENANT_IDS, TENANT_USERS, CUSTOMER_TENANT (stage F02)
+# machine test users, one analyst per tenant plus one with no group; passwords random, never stored
+TEST_USERS="$(awk '{print $1}' <<<"$TENANT_USERS" | tr '\n' ' ')bpademo-nogroup"
 
 # ---- Stage 07: agent runtime, observability ----
 RUNTIME_NAME="${PREFIX}_Agent"
@@ -94,7 +97,8 @@ STEPS_FN="${PREFIX}-ApprovalSteps"
 APPROVE_FN="${PREFIX}-ApproveNotice"             # called by the chat UI's API in stage 09
 USER_HEADER="x-bpademo-user"                     # who asked: set by the interceptor from the token
 KILL_SWITCH_KEY="kill_switch"
-APPROVER_TEST_USERS="bpademo-approver-alpha bpademo-approver-beta"   # in BPADemo-Approvers; no MFA, so they can reject but not approve
+# in BPADemo-Approvers; no MFA, so they can reject but not approve; one per tenant (tenant.json users.approver_test)
+APPROVER_TEST_USERS="$(for t in $TENANT_IDS; do tenant_value "$t" users.approver_test; done | tr '\n' ' ' | sed 's/ $//')"
 
 # ---- Stage 09: chat UI ----
 UI_BUCKET="${PREFIX_LC}-ui-${ACCOUNT}-${REGION}"
@@ -106,8 +110,8 @@ UI_ROLE="${PREFIX}-UI-Role"
 CUSTOMER_RUNTIME="${PREFIX}_CustomerAgent"   # (the customer's agent runs anywhere; here, in CloudShell)
 MCP_RUNTIME="${PREFIX}_McpServer"            # the BPA agent as an MCP server for customers' agents
 MCP_ROLE="${PREFIX}-McpServer-Role"
-CUSTOMER_CLIENT="${PREFIX}-Customer-t_alpha" # machine identity (client credentials) for Alpha's own agent
-CUSTOMER_SECRET="${PREFIX}/Customer-t_alpha" # Secrets Manager: that client's ID and secret
+CUSTOMER_CLIENT="${PREFIX}-Customer-${CUSTOMER_TENANT}" # machine identity (client credentials) for that tenant's own agent
+CUSTOMER_SECRET="${PREFIX}/Customer-${CUSTOMER_TENANT}" # Secrets Manager: that client's ID and secret
 RESOURCE_SERVER="bpademo"                    # OAuth scope bpademo/agent
 TABLE_RATES="${PREFIX}-RateLimits"           # fix 10: per-tenant requests per minute
 RATE_LIMIT_PER_MINUTE=10

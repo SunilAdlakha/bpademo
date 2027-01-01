@@ -278,12 +278,19 @@ class Ctx:
         log(f"  OK      {len(names)} parameters under {P} deleted")
 
 
+def default_tenants():
+    """Tenants with context true in tenants/<id>/tenant.json (stage F02)."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tenants"))
+    import tenants as tenant_config
+    return [t["tenant_id"] for t in tenant_config.load_all() if t.get("context")]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("action", choices=["apply", "wait", "status", "teardown"])
     ap.add_argument("--region", default="eu-west-1")
     ap.add_argument("--home-region", default=os.environ.get("AWS_REGION", "eu-north-1"))
-    ap.add_argument("--tenants", default="t_alpha,t_beta")
+    ap.add_argument("--tenants", default=",".join(default_tenants()))
     ap.add_argument("--bucket", default="")
     ap.add_argument("--role-name", default="BPADemo-Context-Ingestion")
     ap.add_argument("--data", default="./data")

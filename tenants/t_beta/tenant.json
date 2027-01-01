@@ -1,0 +1,14 @@
+{
+  "tenant_id": "t_beta",
+  "order": 2,
+  "name": "Beta Devices Co (fictional)",
+  "notice_name": "Beta Brands",
+  "brands": [
+    {"name": "Voltaro Audio", "products": ["Earbuds", "Soundbar", "Speaker", "Headphones", "Turntable"]},
+    {"name": "Pixellane Home", "products": ["Smart Plug", "Doorbell Cam", "Hub", "Smart Bulb", "Thermostat"]},
+    {"name": "Arcfield Wear", "products": ["Fitness Band", "Smartwatch", "Ring Tracker", "Sport Strap", "Charger Dock"]}
+  ],
+  "users": {"analyst": "bpademo-beta", "approver_test": "bpademo-approver-beta"},
+  "customer_agent": false,
+  "context": true
+}

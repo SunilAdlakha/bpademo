@@ -64,7 +64,7 @@ PY
   ) || die "machine client setup failed"
   put_param customer/client_id "$CUST_ID"; put_param customer/secret_name "$CUSTOMER_SECRET"
 fi
-CLIENT_TENANTS="{\"${CUST_ID}\":\"t_alpha\"}"
+CLIENT_TENANTS="{\"${CUST_ID}\":\"${CUSTOMER_TENANT}\"}"
 
 log "3. Rate-limit table ${TABLE_RATES} (${RATE_LIMIT_PER_MINUTE} requests a minute per brand owner)"
 if aws dynamodb describe-table --table-name "$TABLE_RATES" >/dev/null 2>&1; then ok "table exists"
@@ -85,7 +85,7 @@ IENV=$(python3 -c 'import json,sys; print(json.dumps({"Variables": dict(zip(sys.
   TENANT_GROUP_PREFIX "$TENANT_GROUP_PREFIX" TENANT_HEADER "$TENANT_HEADER" USER_HEADER "$USER_HEADER" CLIENT_TENANTS "$CLIENT_TENANTS" MACHINE_SCOPE "${RESOURCE_SERVER}/agent")
 run aws lambda update-function-configuration --function-name "$INTERCEPTOR_FN" --environment "$IENV" >/dev/null
 [ "$DRY_RUN" = 1 ] || aws lambda wait function-updated-v2 --function-name "$INTERCEPTOR_FN"
-created "interceptor: machine client ${CUST_ID} -> t_alpha (scope ${RESOURCE_SERVER}/agent required)"
+created "interceptor: machine client ${CUST_ID} -> ${CUSTOMER_TENANT} (scope ${RESOURCE_SERVER}/agent required)"
 python3 gateway/setup_gateway.py --name "$GATEWAY_NAME" --role-arn "arn:aws:iam::${ACCOUNT}:role/${GATEWAY_ROLE}" \
   --interceptor-arn "${L}:${INTERCEPTOR_FN}" --discovery-url "$DISCOVERY" --client-id "${APP_CLIENT},${CUST_ID}" --fn-prefix "$TOOL_FN_PREFIX" \
   --account "$ACCOUNT" --region "$REGION" --header "$TENANT_HEADER" --gateway-only --tags-json "$(tags_map)" "${DRY[@]+"${DRY[@]}"}" \

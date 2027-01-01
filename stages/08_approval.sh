@@ -140,7 +140,8 @@ deploy() {  # deploy <name> <role> <handler> <zip> <timeout> <env>
     aws lambda wait function-active-v2 --function-name "$name"; ok "${name} created"
   fi
 }
-(cd tools && zip -q "$WORK/notices.zip" app.py notices.py)
+tenant_cfg names-json > "$WORK/tenant_names.json"   # the name each tenant signs its notices with (stage F02)
+(cd tools && zip -q "$WORK/notices.zip" app.py notices.py) && (cd "$WORK" && zip -q notices.zip tenant_names.json)
 (cd approval && zip -q "$WORK/steps.zip" steps.py && zip -q "$WORK/approve.zip" approve.py)
 TABLES="TABLE_DRAFTS=${TABLE_DRAFTS},TABLE_APPROVALS=${TABLE_APPROVALS},TABLE_SETTINGS=${TABLE_SETTINGS}"
 deploy "$DRAFT_FN" "$NOTICES_ROLE" notices.handler "$WORK/notices.zip" 30 \
@@ -180,8 +181,9 @@ python3 gateway/setup_gateway.py --name "$GATEWAY_NAME" --role-arn "arn:aws:iam:
 grep -v "=" "$WORK/gw.out" || true
 
 log "8. Test approvers (BPADemo-Approvers, no MFA: they can reject but not approve)"
-for u in $APPROVER_TEST_USERS; do
-  grp="${TENANT_GROUP_PREFIX}t_${u##*-}"
+for t in $TENANT_IDS; do
+  u=$(tenant_value "$t" users.approver_test); [ -n "$u" ] || continue   # a tenant may have no test approver
+  grp="${TENANT_GROUP_PREFIX}${t}"
   if [ "$DRY_RUN" = 1 ]; then echo "  [dry-run] test user ${u} in ${APPROVER_GROUP} and ${grp}"; continue; fi
   aws cognito-idp admin-get-user --user-pool-id "$POOL_ID" --username "$u" >/dev/null 2>&1 \
     || { aws cognito-idp admin-create-user --user-pool-id "$POOL_ID" --username "$u" --message-action SUPPRESS >/dev/null; created "test user ${u}"; }
