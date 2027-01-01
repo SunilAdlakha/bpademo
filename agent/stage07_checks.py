@@ -67,7 +67,10 @@ def main():
     show("Alpha question", s, t, w)
     check("Alpha's question answered on the Runtime, tools through the gateway", s == 200 and t.get("answer")
           and t.get("tools_via") == "gateway" and t.get("tenant") == "t_alpha" and any((c.get("rows") or 0) > 0 for c in t.get("tools", [])))
-    check("the trace carries the prompt version", t.get("prompt_version") == "v2")
+    # The version in agent/prompts/system.md when this runs (stage 07 passes it; the prompt moves on in later stages)
+    want = os.environ.get("EXPECTED_PROMPT_VERSION", "")
+    check(f"the trace carries the prompt version ({want or 'any'})",
+          bool(t.get("prompt_version")) and (not want or t.get("prompt_version") == want))
 
     s, t, w = run({"triage": {"seller_id": "S0016", "brand_id": "B_kestrel"}}, "alpha"); walls.append(w)
     show("Alpha triage S0016", s, t, w)

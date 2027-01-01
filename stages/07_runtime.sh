@@ -143,7 +143,7 @@ log "6. Checks on the Runtime (real tokens over HTTPS; about six model requests)
 if [ "$DRY_RUN" = 1 ]; then echo "  [dry-run] no token; Alpha question and triage with the judge; Alpha asks about Beta; Beta asks about Alpha; no-brand-owner user"
 else
   sleep 20
-  LATENCY_ANSWER_SECONDS="$LATENCY_ANSWER_SECONDS" python3 agent/stage07_checks.py --arn "$RUNTIME_ARN" --qualifier "$ENDPOINT" \
+  LATENCY_ANSWER_SECONDS="$LATENCY_ANSWER_SECONDS" EXPECTED_PROMPT_VERSION="$PV" python3 agent/stage07_checks.py --arn "$RUNTIME_ARN" --qualifier "$ENDPOINT" \
     --pool "$POOL_ID" --client "$CLIENT_ID" --region "$REGION" \
     || die "a Runtime check failed; logs: aws logs tail /aws/bedrock-agentcore/runtimes/${RUNTIME_ID}-${ENDPOINT} --since 15m"
 fi
