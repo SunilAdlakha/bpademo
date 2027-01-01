@@ -38,7 +38,17 @@ TEMPLATES = {
         "products.\n\nListings: {listings}\n\nCase {case_id}. This message was drafted with an AI assistant and "
         "approved by a member of our brand-protection team."),
 }
-TENANT_NAMES = {"t_alpha": "Alpha Consumer Group", "t_beta": "Beta Brands"}
+def _tenant_names():
+    """Each tenant's signing name: tenant_names.json, packaged by stage 08 from tenants/ (stage F02).
+    Falls back to the two original tenants when the file is not in the package."""
+    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tenant_names.json")
+    if os.path.isfile(p):
+        with open(p, encoding="utf-8") as f:
+            return json.load(f)
+    return {"t_alpha": "Alpha Consumer Group", "t_beta": "Beta Brands"}
+
+
+TENANT_NAMES = _tenant_names()
 
 
 def requester_of(context):

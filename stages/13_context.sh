@@ -57,27 +57,33 @@ python3 agent/test_offline.py --data ./data --parquet ./parquet --evidence ./evi
 echo "  tools $(tail -1 "$WORK/t1" | tr -s ' ' | sed 's/^ //'); agent $(tail -1 "$WORK/t2")"
 
 log "2. Ireland: data copy, Glue, AWS Context"
-python3 context/setup_context.py apply --region "$CTX_REGION" --home-region "$REGION" "${DRY[@]+"${DRY[@]}"}" || die "Ireland setup failed"
+CTX_TENANTS=$(tenants_with context)
+[ -n "$CTX_TENANTS" ] || die "no tenant has context true in tenants/"
+python3 context/setup_context.py apply --tenants "${CTX_TENANTS// /,}" --region "$CTX_REGION" --home-region "$REGION" "${DRY[@]+"${DRY[@]}"}" || die "Ireland setup failed"
 if [ "$DRY_RUN" = 0 ] && [ "$SKIP_WAIT" = 0 ]; then
-  python3 context/setup_context.py wait --region "$CTX_REGION" --home-region "$REGION" || die "the graphs did not fill (see above)"
+  python3 context/setup_context.py wait --tenants "${CTX_TENANTS// /,}" --region "$CTX_REGION" --home-region "$REGION" || die "the graphs did not fill (see above)"
 fi
 
 log "3. Stockholm: the ask_context tool"
 CTX_BUCKET="bpademo-context-${ACCOUNT}-${CTX_REGION}"
-if [ "$DRY_RUN" = 1 ]; then
-  AC_ALPHA="(alpha agent context)"; AC_BETA="(beta agent context)"; ARN_ALPHA="*"; ARN_BETA="*"
-else
-  AC_ALPHA=$(get_param context/t_alpha/agent_context_id); AC_BETA=$(get_param context/t_beta/agent_context_id)
-  ARN_ALPHA=$(get_param context/t_alpha/agent_context_arn); ARN_BETA=$(get_param context/t_beta/agent_context_arn)
-  [ -n "$AC_ALPHA" ] && [ -n "$AC_BETA" ] || die "agent context IDs missing under /BPADemo/context"
-fi
+# One Agent Context per tenant with context true in tenants/<id>/tenant.json (stage F02).
+CMAP=""; ARNS=""
+for t in $CTX_TENANTS; do
+  if [ "$DRY_RUN" = 1 ]; then ac="(${t} agent context)"; arn="*"
+  else
+    ac=$(get_param "context/${t}/agent_context_id"); arn=$(get_param "context/${t}/agent_context_arn")
+    [ -n "$ac" ] && [ -n "$arn" ] || die "agent context ID missing under /BPADemo/context/${t}"
+  fi
+  CMAP="${CMAP:+${CMAP},}\"${t}\":\"${ac}\""; ARNS="${ARNS:+${ARNS},}\"${arn}\""
+done
+CMAP="{${CMAP}}"
 TRUST="{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"lambda.amazonaws.com\"},\"Action\":\"sts:AssumeRole\",\"Condition\":{\"StringEquals\":{\"aws:SourceAccount\":\"${ACCOUNT}\"}}}]}"
 POLICY=$(cat <<EOF
 {"Version":"2012-10-17","Statement":[
  {"Sid":"OwnLogsOnly","Effect":"Allow","Action":["logs:CreateLogStream","logs:PutLogEvents"],
   "Resource":"arn:aws:logs:${REGION}:${ACCOUNT}:log-group:/aws/lambda/${FN_NAME}:*"},
- {"Sid":"TheTwoAgentContextsOnly","Effect":"Allow","Action":["context:AgenticRetrieve","context:SearchAgentContext",
-  "context:TraverseAgentContext","context:ExecuteSql","context:GetAgentContext"],"Resource":["${ARN_ALPHA}","${ARN_BETA}"]},
+ {"Sid":"TheTenantAgentContextsOnly","Effect":"Allow","Action":["context:AgenticRetrieve","context:SearchAgentContext",
+  "context:TraverseAgentContext","context:ExecuteSql","context:GetAgentContext"],"Resource":[${ARNS}]},
  {"Sid":"ReadTheIrelandCopyOnly","Effect":"Allow","Action":["glue:GetDatabase","glue:GetTable","glue:GetTables",
   "glue:GetPartition","glue:GetPartitions"],"Resource":["arn:aws:glue:${CTX_REGION}:${ACCOUNT}:catalog",
   "arn:aws:glue:${CTX_REGION}:${ACCOUNT}:database/bpademo_ctx_*","arn:aws:glue:${CTX_REGION}:${ACCOUNT}:table/bpademo_ctx_*/*"]},
@@ -96,7 +102,6 @@ fi
 run aws iam put-role-policy --role-name "$FN_ROLE" --policy-name "${PREFIX}-AskContext-Access" --policy-document "$POLICY"
 created "permissions: own logs; AWS Context on the two Agent Contexts; read the Ireland copy"
 ensure_log_group "/aws/lambda/${FN_NAME}"
-CMAP="{\"t_alpha\":\"${AC_ALPHA}\",\"t_beta\":\"${AC_BETA}\"}"
 ENV="{\"Variables\":{\"TOOL\":\"ask_context\",\"ALLOW_DIRECT_CALLS\":\"0\",\"CONTEXT_REGION\":\"${CTX_REGION}\",\"CONTEXT_MAP\":$(python3 -c 'import json,sys;print(json.dumps(sys.argv[1]))' "$CMAP"),\"CONTEXT_MAX_ITERATIONS\":\"3\"}}"
 if [ "$DRY_RUN" = 1 ]; then
   echo "  [dry-run] package tools/app.py with boto3 (AWS Context) and create or update ${FN_NAME} (arm64, 256 MB, 60 s)"

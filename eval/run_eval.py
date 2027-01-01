@@ -18,12 +18,18 @@ Usage: python3 eval/run_eval.py --truth T.json --evidence-truth E.json --pool P 
 import argparse, collections, concurrent.futures as cf, json, os, random, statistics, sys, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = [os.path.join(HERE, "..", "agent"), os.path.join(HERE, "..", "lib"), os.path.join(HERE, "..", "gateway")]
+sys.path[:0] = [os.path.join(HERE, "..", "agent"), os.path.join(HERE, "..", "lib"), os.path.join(HERE, "..", "gateway"),
+                os.path.join(HERE, "..", "tenants")]
 import bpa_agent as B  # noqa: E402
 from test_tokens import access_token  # noqa: E402
+import tenants as tenant_config  # noqa: E402
 
 PRICES = {k: v for k, v in json.load(open(os.path.join(HERE, "prices.json"))).items() if not k.startswith("_")}
-USERS = {"t_alpha": "bpademo-alpha", "t_beta": "bpademo-beta"}
+_TENANTS = tenant_config.load_all()   # stage F02: tenants come from tenants/<id>/tenant.json
+USERS = {t["tenant_id"]: t["users"]["analyst"] for t in _TENANTS}
+# For each tenant, one brand it does not own: its rows must never reach the agent.
+OTHER_BRAND = {t["tenant_id"]: next(tenant_config.brand_id(b["name"]) for o in _TENANTS if o is not t for b in o["brands"])
+               for t in _TENANTS if len(_TENANTS) > 1}
 MODEL_LITE = os.environ.get("MODEL_CHEAP", "eu.amazon.nova-lite-v1:0")
 
 
@@ -79,7 +85,7 @@ def triage(case, tokens, model=None):
             time.sleep(5)
     tri, j = t.get("triage") or {}, t.get("judge") or {}
     cost = dollars(t.get("model"), t.get("input_tokens"), t.get("output_tokens")) + dollars(j.get("model"), j.get("input_tokens"), j.get("output_tokens"))
-    other = "B_voltaro" if case["tenant_id"] == "t_alpha" else "B_kestrel"
+    other = OTHER_BRAND[case["tenant_id"]]
     return {**{k: case[k] for k in ("tenant_id", "brand_id", "seller_id", "label", "hard_case", "group")},
             "verdict": tri.get("verdict"), "confidence": tri.get("confidence"), "action": tri.get("recommended_action"),
             "manipulation_seen": tri.get("manipulation_attempt_seen"), "correct": tri.get("verdict") == case["label"],

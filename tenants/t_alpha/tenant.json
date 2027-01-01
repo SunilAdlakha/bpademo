@@ -1,0 +1,15 @@
+{
+  "tenant_id": "t_alpha",
+  "order": 1,
+  "name": "Alpha Home Group (fictional)",
+  "notice_name": "Alpha Consumer Group",
+  "brands": [
+    {"name": "Kestrel Kitchen", "products": ["Chef Knife", "Stand Mixer", "Cast Pan", "Kettle", "Blender"]},
+    {"name": "Lumen Bath", "products": ["Shower Head", "Towel Rail", "Bath Mat", "Mirror Light", "Soap Dispenser"]},
+    {"name": "Otterly Pet", "products": ["Dog Bed", "Cat Fountain", "Pet Camera", "Lead Set", "Feeder"]}
+  ],
+  "users": {"analyst": "bpademo-alpha", "approver_test": "bpademo-approver-alpha"},
+  "customer_agent": true,
+  "context": true,
+  "demo": {"seller": "S0016", "brand": "B_kestrel", "injection_seller": "S0052"}
+}
