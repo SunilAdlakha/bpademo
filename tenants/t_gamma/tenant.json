@@ -1,0 +1,34 @@
+{
+  "tenant_id": "t_gamma",
+  "order": 3,
+  "name": "Gamma Outdoor (fictional)",
+  "notice_name": "Gamma Outdoor Ltd.",
+  "brands": [
+    {
+      "name": "Fjell Trail",
+      "products": [
+        "Tent",
+        "Sleeping Bag",
+        "Head Torch",
+        "Rucksack",
+        "Trekking Pole"
+      ]
+    },
+    {
+      "name": "Tundra Wear",
+      "products": [
+        "Parka",
+        "Fleece",
+        "Base Layer",
+        "Gloves",
+        "Beanie"
+      ]
+    }
+  ],
+  "users": {
+    "analyst": "bpademo-gamma",
+    "approver_test": "bpademo-approver-gamma"
+  },
+  "customer_agent": false,
+  "context": false
+}
