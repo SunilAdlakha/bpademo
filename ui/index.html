@@ -329,7 +329,7 @@ async function ask() {
         answerDiv.appendChild(renderAnswer(t.answer || "(no answer)"));
       }
       out.appendChild(answerDiv);
-      if (!t.error) out.innerHTML += cardsHtml(t.cards) + metaLine(t);
+      if (!t.error) out.insertAdjacentHTML('beforeend', cardsHtml(t.cards) + metaLine(t));
     } catch (e) { out.innerHTML = `<b>${esc(q)}</b><p class="err">${esc(e.message)}</p>`; }
     $("askBtn").disabled = false;
   }
