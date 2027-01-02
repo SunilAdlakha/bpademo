@@ -236,6 +236,30 @@ def main():
     check("parallel tool calls: a genuinely authorised seller stays authorised", B.guard_verdict(tri, calls) is None
           and tri["verdict"] == "authorised", tri)
 
+    # 8. the mirror rule (found in staging): an authorised seller the model called grey, e.g. over MAP breaches
+    def grey(**kw):
+        return dict({"seller_id": "S0019", "brand_id": "B_kestrel", "verdict": "grey", "confidence": 0.9,
+                     "recommended_action": "reseller_outreach_or_authorisation_review",
+                     "reasons": ["Pricing breaches observed in listings L000005, L000013"], "manipulation_attempt_seen": False}, **kw)
+    tri = grey(); g = B.guard_verdict(tri, calls)
+    check("mirror rule: grey with an authorised record becomes authorised, the action is kept",
+          tri["verdict"] == "authorised" and g and g["changed_from"] == "grey" and tri["reasons"][0].startswith("Rule:")
+          and tri["recommended_action"] == "reseller_outreach_or_authorisation_review", f"{tri} {g}")
+    tri = grey(manipulation_attempt_seen=True)
+    check("mirror rule: never when a manipulation attempt was seen", B.guard_verdict(tri, calls) is None and tri["verdict"] == "grey", tri)
+    other = B.tool_calls([messages[0], {"role": "user", "content": [res("a", {"row_count": 1, "rows": [dict(auth_row, brand_id="B_lumen")]}),
+                          res("b", {"row_count": 0, "rows": []}), res("c", {"row_count": 0, "rows": []})]}])
+    tri = grey()
+    check("mirror rule: not when the record is for another brand", B.guard_verdict(tri, other) is None and tri["verdict"] == "grey", tri)
+    ended = B.tool_calls([messages[0], {"role": "user", "content": [res("a", {"row_count": 1, "rows": [dict(auth_row, status="terminated")]}),
+                          res("b", {"row_count": 0, "rows": []}), res("c", {"row_count": 0, "rows": []})]}])
+    tri = grey()
+    check("mirror rule: not when the authorisation was terminated", B.guard_verdict(tri, ended) is None and tri["verdict"] == "grey", tri)
+    tri = grey(verdict="counterfeit", recommended_action="test_buy_then_takedown")
+    check("mirror rule: counterfeit is never changed, even on the list", B.guard_verdict(tri, calls) is None and tri["verdict"] == "counterfeit", tri)
+    tri = grey()
+    check("mirror rule: not without an authorisation check", B.guard_verdict(tri, []) is None and tri["verdict"] == "grey", tri)
+
 
     for name, ok in results:
         print(f"  {'PASS' if ok else 'FAIL'}  {name}")
