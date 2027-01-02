@@ -150,10 +150,10 @@ check("test_no_other_markdown: *italic*, # heading, [link](url), 1. numbered are
     "*italic*" in html and "# heading" in html and "[link](url)" in html and "1. numbered" in html)
 
 # Test unmatched asterisks
-rendered = render_answer("Single * asterisk and ** unmatched **")
+rendered = render_answer("Single * asterisk and ** unmatched")
 html = render_to_html(rendered)
 check("test_unmatched_asterisks: single asterisks and unmatched ** are literal",
-    "Single * asterisk" in html and "unmatched **" in html)
+    "Single * asterisk" in html and "** unmatched" in html)
 
 # Test mixed content
 rendered = render_answer("Normal text\n- **Bold item one**\n- Item two\nMore text with **bold**")
