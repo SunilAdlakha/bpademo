@@ -1,0 +1,20 @@
+# Stage F04: a deploy (CodeBuild projects BPADemo-Deploy-stg and BPADemo-Deploy-prod; BPADEMO_ENV says which).
+# See pipeline/deploy.sh.
+version: 0.2
+env:
+  variables:
+    AWS_REGION: eu-north-1
+    PIP_DISABLE_PIP_VERSION_CHECK: "1"
+phases:
+  install:
+    runtime-versions:
+      python: 3.12
+    commands:
+      # the newest AWS CLI v2: the stage scripts use bedrock-agentcore-control
+      - curl -sSf https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o /tmp/awscli.zip
+      - unzip -q /tmp/awscli.zip -d /tmp && /tmp/aws/install --update >/dev/null && aws --version
+      - pip3 install --quiet --upgrade -r agent/requirements.txt -r pipeline/requirements-ci.txt
+  build:
+    commands:
+      - chmod +x stages/*.sh scripts/*.sh pipeline/*.sh
+      - ./pipeline/deploy.sh

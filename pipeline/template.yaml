@@ -1,0 +1,401 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  BPADemo stage F04: the release pipeline. A check on every pull request to main, then for each merge to main:
+  staging, a human approval, production, with automatic rollback of the agent if production's smoke checks fail.
+  Deployed by pipeline/setup.sh; the pipeline runs the same stage scripts as a manual deploy.
+
+Parameters:
+  ConnectionArn:
+    Type: String
+    Description: The AWS CodeConnections connection to GitHub (BPADemo-GitHub, stage F01)
+  RepositoryId:
+    Type: String
+    Default: SunilAdlakha/bpademo
+  AlertTopicArn:
+    Type: String
+    Description: SNS topic that emails the approval request (BPADemo-Alerts, stage 07)
+  StagingAlertEmail:
+    Type: String
+    Description: Staging's alarm email (scripts/build_env.sh needs it; kept out of the repository)
+  StagingUiUser:
+    Type: String
+  StagingUiEmail:
+    Type: String
+
+Resources:
+  # ---------- storage and logs ----------
+  ArtifactBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub bpademo-pipeline-${AWS::AccountId}-${AWS::Region}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-artifacts
+            Status: Enabled
+            ExpirationInDays: 30
+      Tags:
+        - {Key: Project, Value: BPADemo-Pipeline}
+        - {Key: Stage, Value: F04}
+
+  ArtifactBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ArtifactBucket
+      PolicyDocument:
+        Statement:
+          - Sid: TlsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource: [!GetAtt ArtifactBucket.Arn, !Sub "${ArtifactBucket.Arn}/*"]
+            Condition: {Bool: {"aws:SecureTransport": "false"}}
+
+  CheckLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: {LogGroupName: /aws/codebuild/BPADemo-Check, RetentionInDays: 14}
+  DeployStgLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: {LogGroupName: /aws/codebuild/BPADemo-Deploy-stg, RetentionInDays: 14}
+  DeployProdLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: {LogGroupName: /aws/codebuild/BPADemo-Deploy-prod, RetentionInDays: 14}
+
+  # ---------- roles ----------
+  # Pull request checks: read-only, and no reading of data, secrets, logs or models (a pull request's code runs here).
+  CheckRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: BPADemo-Pipeline-CheckRole
+      Description: BPADemo F04 pull request checks (read-only, no data reads)
+      AssumeRolePolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal: {Service: codebuild.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition: {StringEquals: {"aws:SourceArn": !Sub "arn:aws:codebuild:${AWS::Region}:${AWS::AccountId}:project/BPADemo-Check"}}
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/ReadOnlyAccess]
+      Policies:
+        - PolicyName: build
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub "${CheckLogs.Arn}:*"
+              - Effect: Allow
+                Action: [codeconnections:UseConnection, codeconnections:GetConnectionToken, codestar-connections:UseConnection]
+                Resource: !Ref ConnectionArn
+              - Sid: NoDataReads
+                Effect: Deny
+                Action: [s3:GetObject, s3:GetObjectVersion, dynamodb:GetItem, dynamodb:BatchGetItem, dynamodb:Query,
+                         dynamodb:Scan, dynamodb:GetRecords, secretsmanager:GetSecretValue, logs:GetLogEvents,
+                         logs:FilterLogEvents, logs:StartQuery, logs:GetQueryResults, athena:GetQueryResults,
+                         athena:StartQueryExecution, bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream,
+                         bedrock:Retrieve, bedrock:RetrieveAndGenerate, bedrock-agentcore:InvokeAgentRuntime,
+                         cognito-idp:AdminGetUser, cognito-idp:ListUsers, cognito-idp:ListUsersInGroup,
+                         kms:Decrypt, ssm:GetParameterHistory]
+                Resource: "*"
+      Tags:
+        - {Key: Project, Value: BPADemo-Pipeline}
+        - {Key: Stage, Value: F04}
+
+  # Staging deploys: the stage scripts create every kind of resource, so the role is broad, with explicit denies on
+  # everything that is production's (by name, by tag and by parameter path), on IAM outside BPADemo-stg-*, and on
+  # the pipeline itself. pipeline/test_pipeline.py checks that every production name is covered and no staging one.
+  StagingRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: BPADemo-Pipeline-StagingRole
+      Description: BPADemo F04 staging deploys (cannot reach production)
+      AssumeRolePolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal: {Service: codebuild.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition: {StringEquals: {"aws:SourceArn": !Sub "arn:aws:codebuild:${AWS::Region}:${AWS::AccountId}:project/BPADemo-Deploy-stg"}}
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/AdministratorAccess]
+      Policies:
+        - PolicyName: staging-only
+          PolicyDocument:
+            Statement:
+              - Sid: DenyProductionByName
+                Effect: Deny
+                Action: "*"
+                Resource:
+                  - "arn:aws:lambda:*:*:function:BPADemo-Tool*"
+                  - "arn:aws:lambda:*:*:function:BPADemo-Approv*"
+                  - "arn:aws:lambda:*:*:function:BPADemo-Gateway*"
+                  - "arn:aws:lambda:*:*:function:BPADemo-Chat*"
+                  - "arn:aws:dynamodb:*:*:table/BPADemo-Drafts*"
+                  - "arn:aws:dynamodb:*:*:table/BPADemo-Approvals*"
+                  - "arn:aws:dynamodb:*:*:table/BPADemo-Settings*"
+                  - "arn:aws:dynamodb:*:*:table/BPADemo-RateLimits*"
+                  - "arn:aws:s3:::bpademo-data-*"
+                  - "arn:aws:s3:::bpademo-ui-*"
+                  - "arn:aws:s3:::bpademo-audit-*"
+                  - "arn:aws:s3:::bpademo-context-*"
+                  - "arn:aws:s3vectors:*:*:bucket/bpademo-vectors-*"
+                  - "arn:aws:ssm:*:*:parameter/BPADemo/*"
+                  - "arn:aws:secretsmanager:*:*:secret:BPADemo/*"
+                  - "arn:aws:states:*:*:*:BPADemo-Approv*"
+                  - "arn:aws:sns:*:*:BPADemo-Alerts"
+                  - "arn:aws:cloudwatch:*:*:alarm:BPADemo-Alarm-*"
+                  - "arn:aws:cloudwatch::*:dashboard/BPADemo-Dashboard"
+                  - "arn:aws:athena:*:*:workgroup/BPADemo-Workgroup"
+                  - "arn:aws:glue:*:*:database/bpademo"
+                  - "arn:aws:glue:*:*:table/bpademo/*"
+                  - "arn:aws:glue:*:*:database/bpademo_ctx_*"
+                  - "arn:aws:glue:*:*:table/bpademo_ctx_*"
+                  - "arn:aws:bedrock-agentcore:*:*:runtime/BPADemo_Agent*"
+                  - "arn:aws:bedrock-agentcore:*:*:runtime/BPADemo_McpServer*"
+                  - "arn:aws:bedrock-agentcore:*:*:runtime/BPADemo_CustomerAgent*"
+                  - "arn:aws:bedrock-agentcore:*:*:gateway/bpademo-gateway-*"
+                  - "arn:aws:ecr:*:*:repository/bpademo-agent"
+                  - "arn:aws:logs:*:*:log-group:/aws/lambda/BPADemo-Tool*"
+                  - "arn:aws:logs:*:*:log-group:/aws/lambda/BPADemo-Approv*"
+                  - "arn:aws:logs:*:*:log-group:/aws/lambda/BPADemo-Gateway*"
+                  - "arn:aws:logs:*:*:log-group:/aws/lambda/BPADemo-Chat*"
+                  - "arn:aws:logs:*:*:log-group:/aws/bedrock-agentcore/runtimes/BPADemo_Agent*"
+                  - "arn:aws:logs:*:*:log-group:/aws/bedrock-agentcore/runtimes/BPADemo_McpServer*"
+                  - "arn:aws:logs:*:*:log-group:/aws/bedrock-agentcore/runtimes/BPADemo_CustomerAgent*"
+              - Sid: DenyProductionByTag
+                Effect: Deny
+                NotAction: [codeconnections:UseConnection, codeconnections:GetConnectionToken, codestar-connections:UseConnection]
+                Resource: "*"
+                Condition: {StringEquals: {"aws:ResourceTag/Project": BPADemo}}
+              - Sid: DenyIamOutsideStaging
+                Effect: Deny
+                Action: [iam:Create*, iam:Put*, iam:Attach*, iam:Detach*, iam:Update*, iam:Delete*, iam:PassRole,
+                         iam:Tag*, iam:Untag*, iam:Add*, iam:Remove*, iam:Set*, iam:Upload*, iam:Enable*,
+                         iam:Deactivate*, iam:ChangePassword]
+                NotResource:
+                  - !Sub "arn:aws:iam::${AWS::AccountId}:role/BPADemo-stg-*"
+                  - !Sub "arn:aws:iam::${AWS::AccountId}:policy/BPADemo-stg-*"
+                  - !Sub "arn:aws:iam::${AWS::AccountId}:role/aws-service-role/*"
+              - Sid: DenyAssumingOtherRoles
+                Effect: Deny
+                Action: sts:AssumeRole
+                NotResource: !Sub "arn:aws:iam::${AWS::AccountId}:role/BPADemo-stg-*"
+              - Sid: DenyPipelineAndAccount
+                Effect: Deny
+                Action: [codepipeline:*, codebuild:*, cloudformation:*, organizations:*, account:*, budgets:*,
+                         billing:*, iam:CreateUser, iam:CreateAccessKey, iam:CreateLoginProfile]
+                Resource: "*"
+              - Sid: ReadArtifactsOnly
+                Effect: Deny
+                Action: [s3:PutObject*, s3:DeleteObject*, s3:PutBucket*, s3:DeleteBucket*, s3:PutLifecycleConfiguration]
+                Resource: [!GetAtt ArtifactBucket.Arn, !Sub "${ArtifactBucket.Arn}/*"]
+      Tags:
+        - {Key: Project, Value: BPADemo-Pipeline}
+        - {Key: Stage, Value: F04}
+
+  # Production deploys: run only after the approval. May not change the pipeline, approve, or edit its own roles.
+  ProdRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: BPADemo-Pipeline-ProdRole
+      Description: BPADemo F04 production deploys (after human approval)
+      AssumeRolePolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal: {Service: codebuild.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition: {StringEquals: {"aws:SourceArn": !Sub "arn:aws:codebuild:${AWS::Region}:${AWS::AccountId}:project/BPADemo-Deploy-prod"}}
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/AdministratorAccess]
+      Policies:
+        - PolicyName: not-the-pipeline
+          PolicyDocument:
+            Statement:
+              - Sid: DenyPipelineChanges
+                Effect: Deny
+                Action: [codepipeline:*, codebuild:*, cloudformation:*, organizations:*, account:*, budgets:*, billing:*]
+                Resource: "*"
+              - Sid: DenyPipelineRoles
+                Effect: Deny
+                Action: "iam:*"
+                Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/BPADemo-Pipeline-*"
+              - Sid: DenyNewUsersAndKeys
+                Effect: Deny
+                Action: [iam:CreateUser, iam:CreateAccessKey, iam:CreateLoginProfile]
+                Resource: "*"
+      Tags:
+        - {Key: Project, Value: BPADemo-Pipeline}
+        - {Key: Stage, Value: F04}
+
+  PipelineRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: BPADemo-Pipeline-Role
+      Description: BPADemo F04 CodePipeline (source, start builds, approval email)
+      AssumeRolePolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal: {Service: codepipeline.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition: {StringEquals: {"aws:SourceAccount": !Ref AWS::AccountId}}
+      Policies:
+        - PolicyName: pipeline
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion, s3:PutObject, s3:GetBucketVersioning, s3:GetBucketLocation, s3:ListBucket]
+                Resource: [!GetAtt ArtifactBucket.Arn, !Sub "${ArtifactBucket.Arn}/*"]
+              - Effect: Allow
+                Action: [codeconnections:UseConnection, codestar-connections:UseConnection]
+                Resource: !Ref ConnectionArn
+              - Effect: Allow
+                Action: [codebuild:StartBuild, codebuild:BatchGetBuilds]
+                Resource:
+                  - !Sub "arn:aws:codebuild:${AWS::Region}:${AWS::AccountId}:project/BPADemo-Deploy-stg"
+                  - !Sub "arn:aws:codebuild:${AWS::Region}:${AWS::AccountId}:project/BPADemo-Deploy-prod"
+              - Effect: Allow
+                Action: sns:Publish
+                Resource: !Ref AlertTopicArn
+      Tags:
+        - {Key: Project, Value: BPADemo-Pipeline}
+        - {Key: Stage, Value: F04}
+
+  # ---------- builds ----------
+  CheckProject:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: BPADemo-Check
+      Description: BPADemo F04 pull request check (offline tests, plan, dry-runs); reported to GitHub as "BPADemo check"
+      ServiceRole: !GetAtt CheckRole.Arn
+      Source:
+        Type: GITHUB
+        Location: !Sub https://github.com/${RepositoryId}.git
+        Auth: {Type: CODECONNECTIONS, Resource: !Ref ConnectionArn}
+        BuildSpec: buildspec/check.yml
+        GitCloneDepth: 0
+        ReportBuildStatus: true
+        BuildStatusConfig: {Context: BPADemo check}
+      Triggers:
+        Webhook: true
+        FilterGroups:
+          - - {Type: EVENT, Pattern: "PULL_REQUEST_CREATED, PULL_REQUEST_UPDATED, PULL_REQUEST_REOPENED"}
+            - {Type: BASE_REF, Pattern: "^refs/heads/main$"}
+        PullRequestBuildPolicy:
+          RequiresCommentApproval: ALL_PULL_REQUESTS
+          ApproverRoles: [GITHUB_ADMIN, GITHUB_MAINTAIN, GITHUB_WRITE]
+      Artifacts: {Type: NO_ARTIFACTS}
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_SMALL
+        Image: aws/codebuild/amazonlinux-x86_64-standard:5.0
+        EnvironmentVariables:
+          - {Name: BPADEMO_ACCOUNT, Value: !Ref AWS::AccountId}
+      TimeoutInMinutes: 30
+      LogsConfig: {CloudWatchLogs: {Status: ENABLED, GroupName: !Ref CheckLogs}}
+      Tags:
+        - {Key: Project, Value: BPADemo-Pipeline}
+        - {Key: Stage, Value: F04}
+
+  DeployStg:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: BPADemo-Deploy-stg
+      Description: BPADemo F04 staging deploy (pipeline/deploy.sh with BPADEMO_ENV=stg)
+      ServiceRole: !GetAtt StagingRole.Arn
+      Source: {Type: CODEPIPELINE, BuildSpec: buildspec/deploy.yml}
+      Artifacts: {Type: CODEPIPELINE}
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_SMALL
+        Image: aws/codebuild/amazonlinux-x86_64-standard:5.0
+        EnvironmentVariables:
+          - {Name: BPADEMO_ENV, Value: stg}
+          - {Name: BPADEMO_ACCOUNT, Value: !Ref AWS::AccountId}
+          - {Name: ALERT_EMAIL, Value: !Ref StagingAlertEmail}
+          - {Name: UI_USER, Value: !Ref StagingUiUser}
+          - {Name: UI_EMAIL, Value: !Ref StagingUiEmail}
+      TimeoutInMinutes: 120
+      LogsConfig: {CloudWatchLogs: {Status: ENABLED, GroupName: !Ref DeployStgLogs}}
+      Tags:
+        - {Key: Project, Value: BPADemo-Pipeline}
+        - {Key: Stage, Value: F04}
+
+  DeployProd:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: BPADemo-Deploy-prod
+      Description: BPADemo F04 production deploy (pipeline/deploy.sh with BPADEMO_ENV=prod), after approval
+      ServiceRole: !GetAtt ProdRole.Arn
+      Source: {Type: CODEPIPELINE, BuildSpec: buildspec/deploy.yml}
+      Artifacts: {Type: CODEPIPELINE}
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_SMALL
+        Image: aws/codebuild/amazonlinux-x86_64-standard:5.0
+        EnvironmentVariables:
+          - {Name: BPADEMO_ENV, Value: prod}
+          - {Name: BPADEMO_ACCOUNT, Value: !Ref AWS::AccountId}
+      TimeoutInMinutes: 90
+      LogsConfig: {CloudWatchLogs: {Status: ENABLED, GroupName: !Ref DeployProdLogs}}
+      Tags:
+        - {Key: Project, Value: BPADemo-Pipeline}
+        - {Key: Stage, Value: F04}
+
+  # ---------- the pipeline ----------
+  Pipeline:
+    Type: AWS::CodePipeline::Pipeline
+    Properties:
+      Name: BPADemo-Release
+      PipelineType: V2
+      ExecutionMode: QUEUED
+      RoleArn: !GetAtt PipelineRole.Arn
+      ArtifactStore: {Type: S3, Location: !Ref ArtifactBucket}
+      Triggers:
+        - ProviderType: CodeStarSourceConnection
+          GitConfiguration:
+            SourceActionName: Source
+            Push:
+              - Branches: {Includes: [main]}
+      Stages:
+        - Name: Source
+          Actions:
+            - Name: Source
+              Namespace: SourceVariables
+              ActionTypeId: {Category: Source, Owner: AWS, Provider: CodeStarSourceConnection, Version: "1"}
+              Configuration:
+                ConnectionArn: !Ref ConnectionArn
+                FullRepositoryId: !Ref RepositoryId
+                BranchName: main
+                OutputArtifactFormat: CODEBUILD_CLONE_REF
+              OutputArtifacts: [{Name: Code}]
+        - Name: Staging
+          Actions:
+            - Name: DeployStaging
+              ActionTypeId: {Category: Build, Owner: AWS, Provider: CodeBuild, Version: "1"}
+              Configuration: {ProjectName: !Ref DeployStg}
+              InputArtifacts: [{Name: Code}]
+        - Name: Approve
+          Actions:
+            - Name: ReleaseToProduction
+              ActionTypeId: {Category: Approval, Owner: AWS, Provider: Manual, Version: "1"}
+              Configuration:
+                NotificationArn: !Ref AlertTopicArn
+                CustomData: "BPADemo: staging passed for #{SourceVariables.CommitId}. Approve to release it to production."
+                ExternalEntityLink: !Sub "https://github.com/${RepositoryId}/commit/#{SourceVariables.CommitId}"
+        - Name: Production
+          Actions:
+            - Name: DeployProduction
+              ActionTypeId: {Category: Build, Owner: AWS, Provider: CodeBuild, Version: "1"}
+              Configuration: {ProjectName: !Ref DeployProd}
+              InputArtifacts: [{Name: Code}]
+      Tags:
+        - {Key: Project, Value: BPADemo-Pipeline}
+        - {Key: Stage, Value: F04}
+
+Outputs:
+  PipelineUrl:
+    Value: !Sub "https://${AWS::Region}.console.aws.amazon.com/codesuite/codepipeline/pipelines/BPADemo-Release/view?region=${AWS::Region}"
+  CheckProject:
+    Value: !Ref CheckProject

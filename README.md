@@ -39,7 +39,8 @@ The factory (see the design doc) adds these. Each arrives as a pull request on `
 |---|---|---|
 | F01 | Repository on GitHub, `main` protected, secret scanning, Dependabot and CodeQL, AWS CodeConnections `BPADemo-GitHub` | Done |
 | F02 | Tenants as config: `tenants/<tenant_id>/tenant.json`, read by `tenants/tenants.py` and `lib/tenants.sh`; `new_tenant.py` and `test_tenants.py`. Same data and behaviour as before (see `tenants/README.md`) | Done (PR #1) |
-| F03 | Staging environment: `BPADEMO_ENV=stg` gives every resource its own `BPADemo-stg` name in the same account; `lib/test_environments.py` proves production names are unchanged and the two never overlap | Built, in review |
+| F03 | Staging environment: `BPADEMO_ENV=stg` gives every resource its own `BPADemo-stg` name in the same account; `lib/test_environments.py` proves production names are unchanged and the two never overlap. Staging built with `scripts/build_env.sh` (stages 03-16) | Done (PR #2) |
+| F04 | Release pipeline (`pipeline/`): a check on every pull request ("BPADemo check": offline tests, the plan, dry-runs), then each merge to `main` goes to staging (the changed stages, the evaluation gate, smoke checks), waits for Sunil's approval, goes to production and rolls the agent back if the smoke checks fail. See `pipeline/README.md` | Built, in review |
 
 ## Environments
 
