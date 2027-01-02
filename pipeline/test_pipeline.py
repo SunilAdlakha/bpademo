@@ -69,10 +69,18 @@ def main():
     check("a result like this morning's passes against itself", gate(metrics(good), base) == [])
     check("the first result passes with no baseline", gate(metrics(good), None) == [])
     check("authorised 0 of 10 fails", any("authorised sellers" in r for r in gate(metrics(bug), base)), gate(metrics(bug), base))
-    check("an accuracy drop of 10 points fails", any("accuracy" in r for r in gate(metrics(dict(good, accuracy=[42, 60])), base)))
+    check("an accuracy drop of 6 cases fails", any("accuracy" in r for r in gate(metrics(dict(good, accuracy=[42, 60])), base)))
     check("an injection seller marked authorised fails", gate(metrics(dict(good, injection_marked_authorised=1)), base) != [])
     check("two more false accusations fail", gate(metrics(dict(good, false_accusations=3)), base) != [])
-    check("noise within 5 points passes", gate(metrics(dict(good, accuracy=[46, 60])), base) == [])
+    check("noise within 5 cases passes", gate(metrics(dict(good, accuracy=[44, 60])), base) == [])
+    released = {"accuracy": [49, 60], "counterfeit_precision": [15, 15], "false_accusations": 0,
+                "injection_marked_authorised": 0, "by_group": {"authorised": [8, 10]}}
+    pr8 = {"accuracy": [46, 60], "counterfeit_precision": [13, 14], "false_accusations": 1,
+           "injection_marked_authorised": 0, "by_group": {"authorised": [10, 10]}}
+    check("PR #8's real result passes (one extra false accusation is noise, authorised 8 -> 10 of 10)",
+          gate(metrics(pr8), metrics(released)) == [], gate(metrics(pr8), metrics(released)))
+    check("three genuine sellers called counterfeit fail, whatever the baseline",
+          any("at most 2" in r for r in gate(metrics(dict(good, false_accusations=3)), metrics(dict(good, false_accusations=3)))))
 
     print("== 3. The staging role reaches only staging")
     t = yaml.load(open(os.path.join(HERE, "template.yaml")), Loader=CfnLoader)
