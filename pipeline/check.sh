@@ -43,6 +43,7 @@ else
 fi
 PLAN=$(python3 pipeline/plan.py "$BASE" HEAD --env stg)
 STEPS=$(python3 -c "import json,sys; print(' '.join(json.loads(sys.argv[1])['steps']))" "$PLAN")
+export TENANTS; TENANTS=$(python3 -c "import json,sys; print(' '.join(json.loads(sys.argv[1])['tenants']))" "$PLAN")   # stage 17 (F08)
 python3 -c "import json,sys; p=json.loads(sys.argv[1]); [print(f'  {s or \"-\":>6}  {f}') for f, s in sorted(p['files'].items())]; print('  stages:', ' '.join(p['steps']) or 'none', '| staging evaluation:', p['eval']); p['manual'] and print('  WARN  not deployed by the pipeline yet:', ' '.join(p['manual']))" "$PLAN"
 
 say "3. Dry-runs"

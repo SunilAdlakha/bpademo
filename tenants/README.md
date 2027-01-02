@@ -28,12 +28,15 @@ python3 tenants/test_tenants.py
 ```
 
 This writes `tenant.json` and `brief.md` only. Nothing changes in AWS until the pull request is
-merged and the stages run (02 data, 03 evidence, 06 sign-in groups and test users, 08 test approvers
-and notice names, 13 Context).
+merged. The release pipeline then runs `stages/17_tenant.sh` for the new tenant, in staging first and in
+production after approval (F08): its data, Parquet and evidence files, Athena partitions, a Knowledge Base
+ingestion, its sign-in group and test users, its notice name, and checks through the gateway that it sees only
+its own data. Nothing of Alpha's or Beta's is uploaded or changed. AWS Context (`"context": true`, stage 13) is
+still run by hand. Changing a live tenant's `tenant.json` is not deployed by the pipeline.
 
 ## Checks
 
 `python3 tenants/test_tenants.py` (no AWS calls):
 the tenants validate; the validator catches common mistakes; the generator sees exactly the
 tenants it had before F02; seed 42 gives byte-identical data; a third tenant made with
-`new_tenant.py` leaves Alpha's and Beta's data unchanged.
+`new_tenant.py` leaves Alpha's and Beta's data and evidence unchanged; seed 7 gives the evidence staging holds.

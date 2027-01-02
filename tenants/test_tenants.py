@@ -5,7 +5,7 @@ Offline tests for the tenant config (stage F02). No AWS calls.
   1. The two tenants validate, and the validator catches each kind of mistake.
   2. The generator gets exactly the tenants, brands and product types it had when they were in its code.
   3. Generated data is the same as before F02 (same seed, same fingerprint).
-  4. A third tenant, made with new_tenant.py, validates and leaves Alpha's and Beta's data unchanged.
+  4. A third tenant, made with new_tenant.py, validates and leaves Alpha's and Beta's data and evidence unchanged.
 
 Usage: python3 tenants/test_tenants.py
 """
@@ -38,6 +38,9 @@ BEFORE_NOUNS = {
 }
 # Fingerprint of data_gen/generate.py --seed 42 --days 60 before F02 (all files, sorted by path).
 BEFORE_DATA_SHA = "480b28b143a478469fc165573526963ad5db832c999034fcc98d7c2e7e63609d"
+# Fingerprint of data_gen/evidence_gen.py --seed 7 on that data: what staging's Knowledge Base holds (F08 checked
+# it against S3 file by file). Production's evidence was written by an earlier run and differs; see docs/F08.md.
+BEFORE_EVIDENCE_SHA = "96ef93cfb9871f140941c5b5c0f220e74cd7e743521c749d4fa7807e6121fcf4"
 
 passed = failed = 0
 
@@ -78,6 +81,14 @@ def generate(out, tenants_dir=None):
         env["BPADEMO_TENANTS_DIR"] = tenants_dir
     subprocess.run([sys.executable, os.path.join(REPO, "data_gen", "generate.py"), "--out", out, "--seed", "42",
                     "--days", "60"], check=True, env=env, stdout=subprocess.DEVNULL)
+
+
+def evidence(data, out, tenants_dir=None):
+    env = dict(os.environ)
+    if tenants_dir:
+        env["BPADEMO_TENANTS_DIR"] = tenants_dir
+    subprocess.run([sys.executable, os.path.join(REPO, "data_gen", "evidence_gen.py"), "--data", data, "--out", out],
+                   check=True, env=env, stdout=subprocess.DEVNULL)
 
 
 def rows_of(data, tenant):
@@ -127,6 +138,9 @@ def main():
         generate(os.path.join(work, "data"))
         sha = tree_sha(os.path.join(work, "data"))
         check("seed 42 gives the same data as before F02", sha == BEFORE_DATA_SHA, sha)
+        evidence(os.path.join(work, "data"), os.path.join(work, "evidence"))
+        esha = tree_sha(os.path.join(work, "evidence"))
+        check("seed 7 gives the evidence staging holds", esha == BEFORE_EVIDENCE_SHA, esha)
 
         print("== 4. A third tenant")
         tdir = os.path.join(work, "tenants")
@@ -151,6 +165,11 @@ def main():
             check(f"adding t_gamma leaves {t}'s rows unchanged",
                   rows_of(os.path.join(work, "data"), t) == rows_of(os.path.join(work, "data3"), t))
         check("t_gamma gets its own rows", rows_of(os.path.join(work, "data3"), "t_gamma") != "")
+        evidence(os.path.join(work, "data3"), os.path.join(work, "evidence3"), tdir)
+        for t in ("t_alpha", "t_beta"):
+            check(f"adding t_gamma leaves {t}'s evidence unchanged",
+                  tree_sha(os.path.join(work, "evidence", t)) == tree_sha(os.path.join(work, "evidence3", t)))
+        check("t_gamma gets its own evidence", os.path.isdir(os.path.join(work, "evidence3", "t_gamma", "listings")))
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

@@ -21,6 +21,10 @@ import argparse
 import json
 import os
 import random
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tenants"))
+import tenants as tenant_config  # noqa: E402
 
 AUTH_REVIEWS = ["Exactly as described and arrived well packed.", "Genuine product, works perfectly.",
                 "Quick delivery, the brand's registration page accepted the serial number.",
@@ -77,7 +81,10 @@ def main():
     products = {(p["tenant_id"], p["product_id"]): p for p in jsonl(os.path.join(a.data, "product"))}
     brands = {(b["tenant_id"], b["brand_id"]): b for b in jsonl(os.path.join(a.data, "brand"))}
     policies = jsonl(os.path.join(a.data, "map_policy"))
-    listings = jsonl(os.path.join(a.data, "listing"))
+    # Tenants in their tenants/<id>/tenant.json order, so a new tenant (the next order) only appends to the random
+    # stream and never changes the evidence of the tenants before it (F08). os.walk's order is the file system's.
+    order = {t["tenant_id"]: int(t["order"]) for t in tenant_config.load_all()}
+    listings = sorted(jsonl(os.path.join(a.data, "listing")), key=lambda l: (order.get(l["tenant_id"], 0), l["tenant_id"]))
 
     ev_truth, n_listing = {}, 0
     for l in listings:

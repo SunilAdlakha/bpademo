@@ -28,8 +28,9 @@ say "1. Plan: ${BASE:0:7} to ${HEAD:0:7}"
 PLAN=$(python3 pipeline/plan.py "$BASE" "$HEAD" --env "$ENV_NAME")
 field() { python3 -c "import json,sys; p=json.loads(sys.argv[1]); v=p[sys.argv[2]]; print(' '.join(v) if isinstance(v, list) else str(v).lower())" "$PLAN" "$1"; }
 STEPS=$(field steps); EVAL=$(field eval); MANUAL=$(field manual)
+export TENANTS; TENANTS=$(field tenants)   # stage 17: the tenants added by this change (F08)
 python3 -c "import json,sys; p=json.loads(sys.argv[1]); [print(f'  {s or \"-\":>6}  {f}') for f, s in sorted(p['files'].items())]" "$PLAN"
-echo "  stages to deploy: ${STEPS:-none}; evaluation: ${EVAL}"
+echo "  stages to deploy: ${STEPS:-none}; evaluation: ${EVAL}${TENANTS:+; new tenants: ${TENANTS}}"
 [ -z "$MANUAL" ] || echo "  WARN  not deployed by the pipeline yet (run by hand if the change needs it): ${MANUAL}"
 [ "${1:-}" = --plan ] && exit 0
 
@@ -53,6 +54,7 @@ rollback() {   # production only: the agent and the page back to the previous ve
     ./stages/16_verdict_rules.sh --rollback || say "the rollback failed: roll back by hand (./stages/16_verdict_rules.sh --rollback)"
   fi
   [[ " $STEPS " == *" 04 "* || " $STEPS " == *" 06 "* ]] && say "stages 04/06 have no automatic rollback: revert the commit and let the pipeline deploy it"
+  [[ " $STEPS " == *" 17 "* ]] && say "stage 17 added tenants ${TENANTS}: it takes nothing from the other tenants; to take a new tenant out again: TENANTS=<id> ./stages/17_tenant.sh --remove"
   return 0
 }
 

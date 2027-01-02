@@ -38,11 +38,13 @@ done
 # users (they live inside the environment's own user pool), header names, the OAuth scope, the metric
 # namespace, and the word BPADemo in a description.
 check_dry_run() {
-  python3 - "$1" "$ENV_NAME" <<'PY'
+  python3 - "$1" "$ENV_NAME" "$(python3 tenants/tenants.py users | awk '{print $1}' | tr '\n' ' ')" <<'PY'
 import re, sys
 log, env = sys.argv[1], sys.argv[2]
+users = "|".join(re.escape(u[len("bpademo-"):]) for u in sys.argv[3].split() if u.startswith("bpademo-"))  # test users (F08)
 allowed = re.compile(r"BPADemo-Tenant-|BPADemo-Approvers|x-bpademo-(tenant|user)|bpademo/agent|BPADemo/Agent|"
-                     r"bpademo-(alpha|beta|nogroup|approver-\w+)\b|BPADemo[ :]|bpademo-ui-|bpademo-api-|bpademo-url")
+                     r"bpademo-(alpha|beta|nogroup|approver-\w+" + (f"|{users}" if users else "") + r")\b|"
+                     r"BPADemo[ :]|bpademo-ui-|bpademo-api-|bpademo-url")
 name = re.compile(r"(/?)(BPADemo|bpademo)(?=[-_/])(?![-_]" + re.escape(env) + r")")
 bad = []
 for n, line in enumerate(open(log, errors="replace"), 1):

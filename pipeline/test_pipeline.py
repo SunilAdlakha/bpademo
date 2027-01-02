@@ -2,7 +2,8 @@
 """
 Offline checks for the release pipeline (stage F04). No AWS calls.
 
-  1. The plan: changed files map to the right stages, in the right order; production never runs the evaluation
+  1. The plan: changed files map to the right stages, in the right order; production never runs the evaluation;
+     an added tenant runs stage 17, a changed live tenant never runs anything
   2. The evaluation gate: the 1 January 2027 bug (authorised sellers 0 of 10) fails, an ordinary result passes
   3. The staging role: its deny list matches every production resource name and no staging name, and leaves
      the pipeline's own log groups and artifacts readable
@@ -60,6 +61,21 @@ def main():
     check("stages not safe to rerun yet are reported, not run", p["steps"] == [] and len(p["manual"]) == 3, p)
     p = plan(["agent/bpa_agent.py"], "prod")
     check("production never runs the evaluation", p["steps"] == ["16"] and p["eval"] is False, p)
+    new = ["tenants/t_gamma/tenant.json", "tenants/t_gamma/brief.md"]
+    p = plan(new, "stg", added=set(new))
+    check("a new tenant: stage 17 for t_gamma, then the evaluation in staging",
+          p["steps"] == ["17"] and p["tenants"] == ["t_gamma"] and p["eval"] is True and p["manual"] == [], p)
+    p = plan(new, "prod", added=set(new))
+    check("a new tenant in production: stage 17, no evaluation", p["steps"] == ["17"] and p["eval"] is False, p)
+    p = plan(["tenants/t_alpha/tenant.json"], "stg", added=set())
+    check("a changed live tenant is never redeployed by the pipeline",
+          p["steps"] == [] and p["tenants"] == [] and p["manual"] == ["tenants/t_alpha/tenant.json"], p)
+    p = plan(["tenants/tenants.py", "tenants/t_gamma/extra/tenant.json"], "stg", added={"tenants/t_gamma/extra/tenant.json"})
+    check("the tenant code, and a tenant.json deeper down, are manual", p["steps"] == [] and len(p["manual"]) == 2, p)
+    p = plan(["stages/17_tenant.sh", "gateway/tenant_checks.py", "tenants/test_tenants.py"], "stg")
+    check("the tenant stage and its checks deploy nothing by themselves", p["steps"] == [] and p["manual"] == [], p)
+    p = plan(["tools/search_listings.py", "tenants/t_gamma/tenant.json"], "stg", added={"tenants/t_gamma/tenant.json"})
+    check("tools before the new tenant", p["steps"] == ["04", "17"], p)
 
     print("== 2. The evaluation gate")
     good = {"accuracy": [48, 60], "counterfeit_precision": [17, 18], "false_accusations": 1,
