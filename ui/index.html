@@ -253,17 +253,86 @@ function cardsHtml(cards) {
 }
 // ---- result cards (END cards) ----
 
-async function ask() {
-  const q = $("q").value.trim(); if (!q) return;
-  $("askBtn").disabled = true;
-  const out = document.createElement("div"); out.className = "card"; out.innerHTML = `<b>${esc(q)}</b><p class="meta">Thinking...</p>`;
-  $("askOut").prepend(out);
-  try {
-    const t = await callAgent({ prompt: q });
-    out.innerHTML = `<b>${esc(q)}</b><div class="answer">${esc(t.answer || t.error || "(no answer)")}</div>${t.error ? "" : cardsHtml(t.cards) + metaLine(t)}`;
-  } catch (e) { out.innerHTML = `<b>${esc(q)}</b><p class="err">${esc(e.message)}</p>`; }
-  $("askBtn").disabled = false;
+function renderAnswer(text) {
+  // Parse **bold** and "- " bullet lists, building DOM with textContent to prevent HTML injection
+  const fragment = document.createDocumentFragment();
+  const lines = String(text ?? "").split("\n");
+  let inList = false;
+  let listElement = null;
+  let i = 0;
+  
+  while (i < lines.length) {
+    const line = lines[i];
+    const isBullet = line.startsWith("- ");
+    
+    if (isBullet) {
+      if (!inList) {
+        listElement = document.createElement("ul");
+        fragment.appendChild(listElement);
+        inList = true;
+      }
+      const li = document.createElement("li");
+      const bulletText = line.slice(2);
+      parseBoldIntoElement(li, bulletText);
+      listElement.appendChild(li);
+    } else {
+      inList = false;
+      if (line.trim()) {
+        const p = document.createElement("p");
+        parseBoldIntoElement(p, line);
+        fragment.appendChild(p);
+      }
+    }
+    i++;
+  }
+  
+  return fragment;
 }
+
+function parseBoldIntoElement(element, text) {
+  // Parse **bold** text and add to element using textContent to prevent injection
+  const parts = [];
+  let lastIndex = 0;
+  const regex = /\*\*([^\*]|\*(?!\*))+?\*\*/g;
+  let match;
+  
+  while ((match = regex.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      const textNode = document.createTextNode(text.slice(lastIndex, match.index));
+      element.appendChild(textNode);
+    }
+    const boldText = match[0].slice(2, -2);
+    const b = document.createElement("b");
+    b.textContent = boldText;
+    element.appendChild(b);
+    lastIndex = match.index + match[0].length;
+  }
+  
+  if (lastIndex < text.length) {
+    const textNode = document.createTextNode(text.slice(lastIndex));
+    element.appendChild(textNode);
+  }
+}
+
+async function ask() {
+    const q = $("q").value.trim(); if (!q) return;
+    $("askBtn").disabled = true;
+    const out = document.createElement("div"); out.className = "card"; out.innerHTML = `<b>${esc(q)}</b><p class="meta">Thinking...</p>`;
+    $("askOut").prepend(out);
+    try {
+      const t = await callAgent({ prompt: q });
+      out.innerHTML = `<b>${esc(q)}</b>`;
+      const answerDiv = document.createElement("div"); answerDiv.className = "answer";
+      if (t.error) {
+        answerDiv.textContent = t.error || "(no answer)";
+      } else {
+        answerDiv.appendChild(renderAnswer(t.answer || "(no answer)"));
+      }
+      out.appendChild(answerDiv);
+      if (!t.error) out.innerHTML += cardsHtml(t.cards) + metaLine(t);
+    } catch (e) { out.innerHTML = `<b>${esc(q)}</b><p class="err">${esc(e.message)}</p>`; }
+    $("askBtn").disabled = false;
+  }
 
 function verdictCard(t) {
   const v = t.triage || {}, j = t.judge || {}, d = t.draft || {};

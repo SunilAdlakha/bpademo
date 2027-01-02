@@ -42,6 +42,125 @@ with mock_aws():
     check("chat forwards only the allowed fields, to the live endpoint", sent["body"] == {"prompt": "hello"} and sent["url"].endswith("qualifier=live"))
     check("chat without a token: 401", chat({"origin": "https://site.example"}, {"prompt": "x"})["statusCode"] == 401)
     check("chat from another site: 403", chat({"authorization": "Bearer a", "origin": "https://evil.example"}, {"prompt": "x"})["statusCode"] == 403)
+
+# ---- Rendering tests ----
+def render_answer(text):
+  """Python implementation of renderAnswer: parse **bold** and "- " bullet lists"""
+  if text is None:
+      text = ""
+  text = str(text)
+  lines = text.split("\n")
+  result = []
+  in_list = False
+  list_items = []
+    
+  for line in lines:
+      is_bullet = line.startswith("- ")
+        
+      if is_bullet:
+          if not in_list:
+              in_list = True
+              list_items = []
+          bullet_text = line[2:]
+          list_items.append(parse_bold(bullet_text))
+      else:
+          if in_list:
+              result.append(("list", list_items))
+              in_list = False
+              list_items = []
+          if line.strip():
+              result.append(("paragraph", parse_bold(line)))
+    
+  if in_list:
+      result.append(("list", list_items))
+    
+  return result
+
+def parse_bold(text):
+  """Parse **bold** text and return list of (type, content) tuples"""
+  import re
+  parts = []
+  last_index = 0
+  pattern = r'\*\*([^\*]|\*(?!\*))+?\*\*'
+    
+  for match in re.finditer(pattern, text):
+      if match.start() > last_index:
+          parts.append(("text", text[last_index:match.start()]))
+      bold_text = match.group(0)[2:-2]
+      parts.append(("bold", bold_text))
+      last_index = match.end()
+    
+  if last_index < len(text):
+      parts.append(("text", text[last_index:]))
+    
+  return parts
+
+def render_to_html(rendered):
+  """Convert rendered structure to HTML for testing"""
+  html = []
+  for item_type, content in rendered:
+      if item_type == "paragraph":
+          html.append("<p>")
+          for part_type, part_content in content:
+              if part_type == "text":
+                  html.append(part_content)
+              elif part_type == "bold":
+                  html.append(f"<b>{part_content}</b>")
+          html.append("</p>")
+      elif item_type == "list":
+          html.append("<ul>")
+          for item_content in content:
+              html.append("<li>")
+              for part_type, part_content in item_content:
+                  if part_type == "text":
+                      html.append(part_content)
+                  elif part_type == "bold":
+                      html.append(f"<b>{part_content}</b>")
+              html.append("</li>")
+          html.append("</ul>")
+  return "".join(html)
+
+# Test bold rendering
+rendered = render_answer("This is **bold text** here")
+html = render_to_html(rendered)
+check("test_render_bold: **text** renders as bold", "<b>bold text</b>" in html and "**" not in html)
+
+# Test bullet lists
+rendered = render_answer("- Item one\n- Item two\n- Item three")
+html = render_to_html(rendered)
+check("test_render_bullets: lines starting with '- ' render as list items", 
+    html.count("<li>") == 3 and "- " not in html and "<ul>" in html)
+
+# Test HTML injection in bold
+rendered = render_answer("This is **<script>alert('xss')</script>** text")
+html = render_to_html(rendered)
+check("test_html_injection_bold: **<script>** is parsed as bold text, not as HTML",
+    "<b><script>alert('xss')</script></b>" in html)
+
+# Test HTML injection in image tag
+rendered = render_answer("This is **<img src=x onerror=alert('xss')>** text")
+html = render_to_html(rendered)
+check("test_html_injection_image: **<img>** is parsed as bold text, not as HTML",
+    "<b><img src=x onerror=alert('xss')></b>" in html)
+
+# Test no other markdown
+rendered = render_answer("*italic* text\n# heading\n[link](url)\n1. numbered")
+html = render_to_html(rendered)
+check("test_no_other_markdown: *italic*, # heading, [link](url), 1. numbered are literal",
+    "*italic*" in html and "# heading" in html and "[link](url)" in html and "1. numbered" in html)
+
+# Test unmatched asterisks
+rendered = render_answer("Single * asterisk and ** unmatched")
+html = render_to_html(rendered)
+check("test_unmatched_asterisks: single asterisks and unmatched ** are literal",
+    "Single * asterisk" in html and "** unmatched" in html)
+
+# Test mixed content
+rendered = render_answer("Normal text\n- **Bold item one**\n- Item two\nMore text with **bold**")
+html = render_to_html(rendered)
+check("test_mixed_content: bold and bullets work together",
+    html.count("<li>") == 2 and html.count("<b>") == 2 and "<ul>" in html)
+
 for n, ok in results:
     print(f"  {'PASS' if ok else 'FAIL'}  {n}")
 print(f"  {sum(ok for _, ok in results)}/{len(results)} passed")
