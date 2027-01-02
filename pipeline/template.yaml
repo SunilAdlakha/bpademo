@@ -167,7 +167,7 @@ Resources:
                   - "arn:aws:logs:*:*:log-group:/aws/bedrock-agentcore/runtimes/BPADemo_CustomerAgent*"
               - Sid: DenyProductionByTag
                 Effect: Deny
-                Action: "*"
+                NotAction: [codeconnections:UseConnection, codeconnections:GetConnectionToken, codestar-connections:UseConnection]
                 Resource: "*"
                 Condition: {StringEquals: {"aws:ResourceTag/Project": BPADemo}}
               - Sid: DenyIamOutsideStaging

@@ -154,6 +154,11 @@ def main():
     check("IAM changes only to BPADemo-stg-* roles and policies",
           any("role/BPADemo-stg-*" in x for x in iam_ok) and not any("role/BPADemo-*" in x for x in iam_ok), iam_ok)
     check("production-tagged resources are denied", stmts["DenyProductionByTag"]["Condition"]["StringEquals"]["aws:ResourceTag/Project"] == "BPADemo")
+    check("except using the GitHub connection (BPADemo-GitHub is tagged Project=BPADemo; staging clones through it)",
+          "codeconnections:UseConnection" in stmts["DenyProductionByTag"].get("NotAction", [])
+          and "Action" not in stmts["DenyProductionByTag"])
+    check("the GitHub connection is the only thing let through", set(stmts["DenyProductionByTag"]["NotAction"]) ==
+          {"codeconnections:UseConnection", "codeconnections:GetConnectionToken", "codestar-connections:UseConnection"})
     check("the staging role cannot change the pipeline or approve", "codepipeline:*" in stmts["DenyPipelineAndAccount"]["Action"]
           and "codebuild:*" in stmts["DenyPipelineAndAccount"]["Action"])
     check("the staging role cannot rewrite the artifacts production reads", "s3:PutObject*" in stmts["ReadArtifactsOnly"]["Action"])
