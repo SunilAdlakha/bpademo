@@ -8,7 +8,7 @@
 #   3. Staging only: the 60-case evaluation and the gate against the last result (pipeline/eval_gate.py)
 #   4. Smoke checks (pipeline/smoke.py). In production a failed stage 16 or a failed smoke check rolls the agent
 #      and the chat page back to the previous version (./stages/16_verdict_rules.sh --rollback)
-#   5. Record the commit as deployed
+#   5. Record the commit as deployed (production: the staging evaluation of this commit becomes the new baseline)
 #
 # Usage: BPADEMO_ENV=stg|prod ./pipeline/deploy.sh [--plan]     (--plan: print the plan and stop)
 set -euo pipefail
@@ -88,4 +88,5 @@ if [ -n "$STEPS" ]; then
     die "smoke checks failed"
   fi
 fi
+[ "$ENV_NAME" = prod ] && python3 pipeline/eval_gate.py --promote   # production was released with the staging result
 record
