@@ -13,7 +13,7 @@ phases:
       # the newest AWS CLI v2: the stage scripts use bedrock-agentcore-control
       - curl -sSf https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o /tmp/awscli.zip
       - unzip -q /tmp/awscli.zip -d /tmp && /tmp/aws/install --update >/dev/null && aws --version
-      - pip3 install --quiet --upgrade boto3 -r agent/requirements.txt duckdb pyyaml
+      - pip3 install --quiet --upgrade boto3 -r agent/requirements.txt duckdb pyyaml moto
   build:
     commands:
       - chmod +x stages/*.sh scripts/*.sh pipeline/*.sh
