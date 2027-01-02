@@ -85,16 +85,55 @@ def main():
         f.write("#!/usr/bin/env bash\necho 111122223333\n")
     os.chmod(os.path.join(stub, "aws"), 0o755)
     prod, stg = TE.names("prod", stub)[1], TE.names("stg", stub)[1]
-    # Names that never appear in an ARN (the ARN carries an ID: the tag deny covers those) or are not resources
-    not_in_arn = {"COGNITO_DOMAIN", "KB_DATA_SOURCE", "PREFIX", "PREFIX_LC", "PREFIX_AC", "TAG_PROJECT", "PARAM_ROOT",
-                  "GLUE_DB", "CTX_GLUE_PREFIX", "CTX_BUCKET_PREFIX", "PROMPT_VERSION_PARAM", "EXPECTED_ACCOUNT",
-                  "BPADEMO_PARAM_ROOT", "BPADEMO_PREFIX", "BPADEMO_PREFIX_LC"}
-    keys = [k for k in prod if k not in TE.SHARED_OK and k not in not_in_arn and prod[k] and not prod[k].isdigit()]
-    arn = lambda v: f"arn:aws:svc:eu-north-1:111122223333:thing/{v}x"
-    missed = [f"{k}={prod[k]}" for k in keys if not hit(arn(prod[k]))]
-    check(f"all {len(keys)} production resource names are denied by name", not missed, missed)
-    leaked = [f"{k}={stg[k]} by {hit(arn(stg[k]))}" for k in keys if stg.get(k) and hit(arn(stg[k]))]
-    check("no staging resource name is denied", not leaked, leaked)
+    # Every production name, as the ARN AWS gives it. A name added to lib/names.sh must be placed in one of these,
+    # so this test makes the author decide how staging is kept away from it.
+    A = "111122223333"
+    arn_of = {
+        **{k: "arn:aws:lambda:eu-north-1:{a}:function:{v}" for k in ("DRAFT_FN", "INTERCEPTOR_FN", "CHAT_FN", "STEPS_FN", "APPROVE_FN")},
+        "TOOL_FN_PREFIX": "arn:aws:lambda:eu-north-1:{a}:function:{v}SearchListings",
+        **{k: "arn:aws:dynamodb:eu-north-1:{a}:table/{v}" for k in ("TABLE_DRAFTS", "TABLE_APPROVALS", "TABLE_SETTINGS", "TABLE_RATES")},
+        **{k: "arn:aws:s3:::{v}/some/object" for k in ("DATA_BUCKET", "UI_BUCKET", "AUDIT_BUCKET")},
+        "VECTOR_BUCKET": "arn:aws:s3vectors:eu-north-1:{a}:bucket/{v}",
+        "CUSTOMER_SECRET": "arn:aws:secretsmanager:eu-north-1:{a}:secret:{v}-AbCdEf",
+        "STATE_MACHINE": "arn:aws:states:eu-north-1:{a}:stateMachine:{v}",
+        "ALERT_TOPIC": "arn:aws:sns:eu-north-1:{a}:{v}",
+        "ALARM_PREFIX": "arn:aws:cloudwatch:eu-north-1:{a}:alarm:{v}Errors",
+        "DASHBOARD": "arn:aws:cloudwatch::{a}:dashboard/{v}",
+        "ATHENA_WG": "arn:aws:athena:eu-north-1:{a}:workgroup/{v}",
+        **{k: "arn:aws:bedrock-agentcore:eu-north-1:{a}:runtime/{v}-AbCdEf1234" for k in ("RUNTIME_NAME", "MCP_RUNTIME", "CUSTOMER_RUNTIME")},
+        "GATEWAY_NAME": "arn:aws:bedrock-agentcore:eu-north-1:{a}:gateway/{lower}-abcdefghij",
+        "ECR_REPO": "arn:aws:ecr:eu-north-1:{a}:repository/{v}",
+        "PARAM_ROOT": "arn:aws:ssm:eu-north-1:{a}:parameter{v}/agent/runtime_arn",
+        "GLUE_DB": "arn:aws:glue:eu-north-1:{a}:database/{v}",
+        "CTX_GLUE_PREFIX": "arn:aws:glue:eu-west-1:{a}:database/{v}t_alpha",
+        "CTX_BUCKET_PREFIX": "arn:aws:s3:::{v}-{a}-eu-west-1/x",
+    }
+    iam_role = {"TOOLS_ROLE", "INTERCEPTOR_ROLE", "APPROVAL_ROLE", "STEPS_ROLE", "NOTICES_ROLE", "APPROVE_ROLE", "UI_ROLE",
+                "MCP_ROLE", "AGENT_ROLE", "GATEWAY_ROLE", "KB_ROLE"}
+    # ARNs carry an ID, not the name: covered by the tag deny (the stages tag them Project=BPADemo)
+    by_id = {"USER_POOL", "APP_CLIENT", "GUARDRAIL_NAME", "KB_NAME", "KB_DATA_SOURCE", "COGNITO_DOMAIN", "CHAT_API",
+             "VECTOR_INDEX", "CUSTOMER_CLIENT"}
+    not_resources = {"PREFIX", "PREFIX_LC", "PREFIX_AC", "TAG_PROJECT", "PROMPT_VERSION_PARAM", "EXPECTED_ACCOUNT",
+                     "BPADEMO_PARAM_ROOT", "BPADEMO_PREFIX", "BPADEMO_PREFIX_LC"}
+    keys = [k for k in prod if k not in TE.SHARED_OK and not prod[k].isdigit()]
+    unplaced = [k for k in keys if k not in arn_of and k not in iam_role | by_id | not_resources]
+    check("every production name is placed (by name, IAM, by tag, or not a resource)", not unplaced, unplaced)
+    fill = lambda k, v: arn_of[k].format(a=A, v=v, lower=v.lower())
+    missed = [f"{k}: {fill(k, prod[k])}" for k in arn_of if k in prod and not hit(fill(k, prod[k]))]
+    check(f"all {len(arn_of)} production names with a named ARN are denied", not missed, missed)
+    leaked = [f"{k}: {fill(k, stg[k])} by {hit(fill(k, stg[k]))}" for k in arn_of if k in stg and hit(fill(k, stg[k]))]
+    check("none of staging's are", not leaked, leaked)
+    for k in ("RUNTIME_NAME", "MCP_RUNTIME", "CUSTOMER_RUNTIME", "TOOL_FN_PREFIX", "CHAT_FN"):
+        lg = {"TOOL_FN_PREFIX": "/aws/lambda/{v}SearchListings", "CHAT_FN": "/aws/lambda/{v}"}.get(k, "/aws/bedrock-agentcore/runtimes/{v}-AbCdEf1234-live")
+        p_, s_ = (f"arn:aws:logs:eu-north-1:{A}:log-group:{lg.format(v=x)}:*" for x in (prod[k], stg[k]))
+        check(f"log group of {k}: production denied, staging allowed", bool(hit(p_)) and not hit(s_), (p_, s_))
+    iam_allowed = stmts["DenyIamOutsideStaging"]["NotResource"]
+    iam_hit = lambda a: any(fnmatch.fnmatchcase(a, p.replace("${AWS::AccountId}", A)) for p in iam_allowed)
+    check("IAM writes: every production role denied", not [k for k in iam_role if iam_hit(f"arn:aws:iam::{A}:role/{prod[k]}")])
+    check("IAM writes: the pipeline's own roles denied", not iam_hit(f"arn:aws:iam::{A}:role/BPADemo-Pipeline-ProdRole")
+          and not iam_hit(f"arn:aws:iam::{A}:role/BPADemo-Pipeline-StagingRole"))
+    check("IAM writes: every staging role allowed", all(iam_hit(f"arn:aws:iam::{A}:role/{stg[k]}") for k in iam_role))
+    check("every Resource names its service (IAM refuses a wildcard there)", all(p.split(":")[2] not in ("", "*") for p in deny), deny)
     for what, a, denied in [
         ("production parameters", "arn:aws:ssm:eu-north-1:111122223333:parameter/BPADemo/agent/runtime_arn", True),
         ("staging parameters", "arn:aws:ssm:eu-north-1:111122223333:parameter/BPADemo-stg/agent/runtime_arn", False),
@@ -107,7 +146,6 @@ def main():
         ("the staging agent's endpoint", "arn:aws:bedrock-agentcore:eu-north-1:111122223333:runtime/BPADemo_stg_Agent-XOfRCt37vd/runtime-endpoint/live", False),
         ("the production gateway", "arn:aws:bedrock-agentcore:eu-north-1:111122223333:gateway/bpademo-gateway-abc", True),
         ("the staging gateway", "arn:aws:bedrock-agentcore:eu-north-1:111122223333:gateway/bpademo-stg-gateway-abc", False),
-        ("the pipeline's roles", "arn:aws:iam::111122223333:role/BPADemo-Pipeline-ProdRole", True),
         ("its own build log group", "arn:aws:logs:eu-north-1:111122223333:log-group:/aws/codebuild/BPADemo-Deploy-stg:*", False),
         ("the pipeline artifacts (read)", "arn:aws:s3:::bpademo-pipeline-111122223333-eu-north-1/BPADemo-Release/Code/x", False),
     ]:
