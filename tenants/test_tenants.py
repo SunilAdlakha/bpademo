@@ -5,7 +5,7 @@ Offline tests for the tenant config (stage F02). No AWS calls.
   1. The two tenants validate, and the validator catches each kind of mistake.
   2. The generator gets exactly the tenants, brands and product types it had when they were in its code.
   3. Generated data is the same as before F02 (same seed, same fingerprint).
-  4. A third tenant, made with new_tenant.py, validates and leaves Alpha's and Beta's data unchanged.
+  4. A third tenant, made with new_tenant.py, validates and leaves Alpha's and Beta's data and evidence unchanged.
 
 Usage: python3 tenants/test_tenants.py
 """
@@ -38,6 +38,9 @@ BEFORE_NOUNS = {
 }
 # Fingerprint of data_gen/generate.py --seed 42 --days 60 before F02 (all files, sorted by path).
 BEFORE_DATA_SHA = "480b28b143a478469fc165573526963ad5db832c999034fcc98d7c2e7e63609d"
+# Fingerprint of data_gen/evidence_gen.py --seed 7 on that data: what staging's Knowledge Base holds (F08 checked
+# it against S3 file by file). Production's evidence was written by an earlier run and differs; see docs/F08.md.
+BEFORE_EVIDENCE_SHA = "96ef93cfb9871f140941c5b5c0f220e74cd7e743521c749d4fa7807e6121fcf4"
 
 passed = failed = 0
 
@@ -80,6 +83,14 @@ def generate(out, tenants_dir=None):
                     "--days", "60"], check=True, env=env, stdout=subprocess.DEVNULL)
 
 
+def evidence(data, out, tenants_dir=None):
+    env = dict(os.environ)
+    if tenants_dir:
+        env["BPADEMO_TENANTS_DIR"] = tenants_dir
+    subprocess.run([sys.executable, os.path.join(REPO, "data_gen", "evidence_gen.py"), "--data", data, "--out", out],
+                   check=True, env=env, stdout=subprocess.DEVNULL)
+
+
 def rows_of(data, tenant):
     """Every row of a tenant, all tables, as sorted text: what the tenant sees."""
     out = []
@@ -94,8 +105,9 @@ def main():
     print("== 1. Validation")
     tenants = T.load_all()
     check("the tenants validate", T.validate(tenants) == [], T.validate(tenants))
-    check("tenants in order: t_alpha, t_beta", [t["tenant_id"] for t in tenants] == ["t_alpha", "t_beta"])
-    check("brand IDs as the data uses them", [T.brand_id(b["name"]) for t in tenants for b in t["brands"]] ==
+    check("t_alpha and t_beta come first, in order", [t["tenant_id"] for t in tenants][:2] == ["t_alpha", "t_beta"])
+    base = [t for t in tenants if t["tenant_id"] in BEFORE_TENANTS]   # onboarded tenants (F08) come after them
+    check("brand IDs as the data uses them", [T.brand_id(b["name"]) for t in base for b in t["brands"]] ==
           ["B_kestrel", "B_lumen", "B_otterly", "B_voltaro", "B_pixellane", "B_arcfield"])
 
     def broken(change):
@@ -117,20 +129,28 @@ def main():
         check(f"the validator catches {name}", broken(change) != [])
 
     print("== 2. The generator's view of the config")
-    t_map, nouns = T.as_generator_config(tenants)
+    t_map, nouns = T.as_generator_config(base)
     check("tenants and brands as they were in the code", t_map == BEFORE_TENANTS, t_map)
     check("product types as they were in the code", nouns == BEFORE_NOUNS)
 
     work = tempfile.mkdtemp(prefix="bpademo-f02-")
     try:
+        # Sections 3 and 4 use a copy of tenants/ with only Alpha and Beta, so they hold once more tenants are merged
+        tbase = os.path.join(work, "tenants_base")
+        os.makedirs(tbase)
+        for t in BEFORE_TENANTS:
+            shutil.copytree(os.path.join(HERE, t), os.path.join(tbase, t))
         print("== 3. Same data as before F02")
-        generate(os.path.join(work, "data"))
+        generate(os.path.join(work, "data"), tbase)
         sha = tree_sha(os.path.join(work, "data"))
         check("seed 42 gives the same data as before F02", sha == BEFORE_DATA_SHA, sha)
+        evidence(os.path.join(work, "data"), os.path.join(work, "evidence"), tbase)
+        esha = tree_sha(os.path.join(work, "evidence"))
+        check("seed 7 gives the evidence staging holds", esha == BEFORE_EVIDENCE_SHA, esha)
 
         print("== 4. A third tenant")
         tdir = os.path.join(work, "tenants")
-        shutil.copytree(HERE, tdir, ignore=shutil.ignore_patterns("*.py", "__pycache__"))
+        shutil.copytree(tbase, tdir)
         r = subprocess.run([sys.executable, os.path.join(HERE, "new_tenant.py"), "--root", tdir, "--id", "t_gamma",
                             "--name", "Gamma Outdoor", "--brand",
                             "Fjell Trail: Tent, Sleeping Bag, Head Torch, Rucksack, Trekking Pole",
@@ -151,6 +171,11 @@ def main():
             check(f"adding t_gamma leaves {t}'s rows unchanged",
                   rows_of(os.path.join(work, "data"), t) == rows_of(os.path.join(work, "data3"), t))
         check("t_gamma gets its own rows", rows_of(os.path.join(work, "data3"), "t_gamma") != "")
+        evidence(os.path.join(work, "data3"), os.path.join(work, "evidence3"), tdir)
+        for t in ("t_alpha", "t_beta"):
+            check(f"adding t_gamma leaves {t}'s evidence unchanged",
+                  tree_sha(os.path.join(work, "evidence", t)) == tree_sha(os.path.join(work, "evidence3", t)))
+        check("t_gamma gets its own evidence", os.path.isdir(os.path.join(work, "evidence3", "t_gamma", "listings")))
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
