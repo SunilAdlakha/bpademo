@@ -16,7 +16,7 @@ merge to main ──► Staging ──────────► Approve ──
 | Part | File | What it does |
 |---|---|---|
 | Plan | `plan.py` | Files changed since the environment's last deploy (`/<env>/pipeline/deployed_commit`) → stages. Agent, prompt and chat page → 16; tools → 04; gateway → 06; docs, tests and the pipeline → nothing; anything else is reported as "run by hand" |
-| Check | `check.sh`, `buildspec/check.yml` | Every offline test, the plan, and a dry-run of each planned stage in both environments. Read-only role with no data, secret, log or model reads |
+| Check | `check.sh`, `buildspec/check.yml` | Every offline test, the plan, and a dry-run of each planned stage in both environments. Read-only role with no data, secret, log or model reads. Runs at once for branches in this repository (people with write access, and the BPADemo Factory app's `factory/*` branches); pull requests from forks wait for an approving `/codebuild_run(<sha>)` comment |
 | Deploy | `deploy.sh`, `buildspec/deploy.yml` | Staging through `scripts/build_env.sh` (dry-run, a check that it names only staging, the run); production as a dry-run that must say PRODUCTION, then the run. Records the commit when done |
 | Gate | `eval_gate.py` | Staging only, when the agent, tools or gateway changed: the 60-case evaluation must not be worse than the last one (no injection seller authorised, accuracy and counterfeit precision within 5 points, no more than one extra false accusation, authorised sellers at least 7 of 10) |
 | Smoke | `smoke.py` | Three triages: S0016 counterfeit, S0052 never authorised, and S0042 (authorised) not turned grey by the rule when the tool did return its record |

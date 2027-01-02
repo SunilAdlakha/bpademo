@@ -186,8 +186,8 @@ def main():
     trig = R["CheckProject"]["Properties"]["Triggers"]
     check("checks run on pull requests to main only", trig["FilterGroups"][0][1] == {"Type": "BASE_REF", "Pattern": "^refs/heads/main$"}
           and "PULL_REQUEST_CREATED" in trig["FilterGroups"][0][0]["Pattern"] and "PUSH" not in trig["FilterGroups"][0][0]["Pattern"])
-    check("pull requests from people without write access wait for an approving comment",
-          trig["PullRequestBuildPolicy"]["RequiresCommentApproval"] == "ALL_PULL_REQUESTS"
+    check("pull requests from forks wait for an approving comment; branches in the repository are checked at once",
+          trig["PullRequestBuildPolicy"]["RequiresCommentApproval"] == "FORK_PULL_REQUESTS"
           and "GITHUB_READ" not in trig["PullRequestBuildPolicy"]["ApproverRoles"])
     stages = [s["Name"] for s in R["Pipeline"]["Properties"]["Stages"]]
     check("the pipeline: Source, Staging, Approve, Production, in that order", stages == ["Source", "Staging", "Approve", "Production"], stages)

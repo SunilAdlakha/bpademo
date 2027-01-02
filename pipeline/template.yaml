@@ -282,8 +282,10 @@ Resources:
         FilterGroups:
           - - {Type: EVENT, Pattern: "PULL_REQUEST_CREATED, PULL_REQUEST_UPDATED, PULL_REQUEST_REOPENED"}
             - {Type: BASE_REF, Pattern: "^refs/heads/main$"}
+        # Branches in this repository (pushed by people with write access, or the BPADemo Factory app on factory/*)
+        # are checked at once; pull requests from forks wait for an approving comment (/codebuild_run) as before.
         PullRequestBuildPolicy:
-          RequiresCommentApproval: ALL_PULL_REQUESTS
+          RequiresCommentApproval: FORK_PULL_REQUESTS
           ApproverRoles: [GITHUB_ADMIN, GITHUB_MAINTAIN, GITHUB_WRITE]
       Artifacts: {Type: NO_ARTIFACTS}
       Environment:
