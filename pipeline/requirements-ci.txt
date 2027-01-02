@@ -1,0 +1,5 @@
+# What the pull request check and the deploys need beyond agent/requirements.txt (stage F04)
+boto3
+duckdb
+pyyaml
+moto[cognitoidp,dynamodb,s3,stepfunctions]

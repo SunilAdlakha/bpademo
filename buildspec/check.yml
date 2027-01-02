@@ -9,7 +9,7 @@ phases:
     runtime-versions:
       python: 3.12
     commands:
-      - pip3 install --quiet --upgrade boto3 -r agent/requirements.txt duckdb pyyaml moto
+      - pip3 install --quiet --upgrade -r agent/requirements.txt -r pipeline/requirements-ci.txt
   build:
     commands:
       - chmod +x stages/*.sh scripts/*.sh pipeline/*.sh
