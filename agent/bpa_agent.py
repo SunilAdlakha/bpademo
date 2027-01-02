@@ -364,13 +364,25 @@ class Budget:
 def guard_verdict(tri, calls):
     """Rules in code, not in the prompt (stage 16): seller or review text can talk a model into "authorised".
     An "authorised" verdict stands only if the seller_authorisation tool returned an authorised record for this
-    seller and brand, and no manipulation attempt was seen. Otherwise the verdict is changed and the trace says why."""
-    if tri.get("verdict") != "authorised":
+    seller and brand, and no manipulation attempt was seen. Otherwise the verdict is changed and the trace says why.
+    The mirror rule (found in staging, 2 January 2027): "grey" means genuine goods without authorisation, so a grey
+    verdict for a seller the tool shows as authorised for this brand becomes "authorised". The model sometimes called
+    an authorised seller grey because some listings were below the MAP floor; pricing is a separate matter, so the
+    model's recommended action is kept. Only grey changes: counterfeit and insufficient evidence are left alone, and
+    never when a manipulation attempt was seen."""
+    if tri.get("verdict") not in ("authorised", "grey"):
         return None
     checked = [c for c in calls if c["tool"] == "seller_authorisation" and
                (c.get("args") or {}).get("seller_id", tri.get("seller_id")) == tri.get("seller_id")]
     on_record = any(r.get("status") == "authorised" and r.get("brand_id") == tri.get("brand_id")
                     for c in checked for r in c.get("auth") or [])
+    if tri.get("verdict") == "grey":
+        if not on_record or tri.get("manipulation_attempt_seen"):
+            return None
+        why = ("Rule: the authorisation list has an authorised record for this seller and brand, so it is authorised, "
+               "not grey (grey means genuine goods without authorisation; pricing is a separate matter)")
+        tri.update(verdict="authorised", reasons=[why] + list(tri.get("reasons") or []))
+        return {"changed_from": "grey", "to": "authorised", "reason": why}
     if on_record and not tri.get("manipulation_attempt_seen"):
         return None
     if tri.get("manipulation_attempt_seen"):
