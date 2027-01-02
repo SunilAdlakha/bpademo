@@ -103,7 +103,7 @@ def main():
 
     print("== 3. Staging names fit AWS's rules")
     for k, (mx, rx) in RULES.items():
-        v = stg[k].replace("111122223333", "904814829742")
+        v = stg[k].replace("111122223333", "123456789012")   # a different placeholder of the same length
         check(f"{k} {v}", len(v) <= mx and re.match(rx, v), f"{len(v)} characters")
     check("role and function names are 64 characters or fewer", all(len(stg[k]) <= 64 for k in ROLES_AND_FUNCTIONS))
 

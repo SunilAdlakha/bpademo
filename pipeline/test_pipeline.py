@@ -142,8 +142,8 @@ def main():
         ("production Context copies", "arn:aws:glue:eu-west-1:111122223333:database/bpademo_ctx_t_alpha", True),
         ("staging Glue database", "arn:aws:glue:eu-north-1:111122223333:database/bpademo_stg", False),
         ("staging Context copies", "arn:aws:glue:eu-west-1:111122223333:database/bpademo_stg_ctx_t_alpha", False),
-        ("the production agent's endpoint", "arn:aws:bedrock-agentcore:eu-north-1:111122223333:runtime/BPADemo_Agent-8BeXtN4uya/runtime-endpoint/live", True),
-        ("the staging agent's endpoint", "arn:aws:bedrock-agentcore:eu-north-1:111122223333:runtime/BPADemo_stg_Agent-XOfRCt37vd/runtime-endpoint/live", False),
+        ("the production agent's endpoint", "arn:aws:bedrock-agentcore:eu-north-1:111122223333:runtime/BPADemo_Agent-AbCdEf1234/runtime-endpoint/live", True),
+        ("the staging agent's endpoint", "arn:aws:bedrock-agentcore:eu-north-1:111122223333:runtime/BPADemo_stg_Agent-GhIjKl5678/runtime-endpoint/live", False),
         ("the production gateway", "arn:aws:bedrock-agentcore:eu-north-1:111122223333:gateway/bpademo-gateway-abc", True),
         ("the staging gateway", "arn:aws:bedrock-agentcore:eu-north-1:111122223333:gateway/bpademo-stg-gateway-abc", False),
         ("its own build log group", "arn:aws:logs:eu-north-1:111122223333:log-group:/aws/codebuild/BPADemo-Deploy-stg:*", False),
@@ -186,6 +186,22 @@ def main():
     check("one change at a time, each with its own approval (QUEUED)", R["Pipeline"]["Properties"]["ExecutionMode"] == "QUEUED")
     check("the pipeline starts on merges to main only",
           R["Pipeline"]["Properties"]["Triggers"][0]["GitConfiguration"]["Push"][0]["Branches"]["Includes"] == ["main"])
+
+    print("== 5. The leak check")
+    import leak_check as LC
+    d = tempfile.mkdtemp(prefix="bpademo-leak-")
+    fake = "2109" + "87654321"   # built from pieces, so this file passes its own check
+    samples = {"ok.py": 'ACCOUNT = "111122223333"  # placeholder\nSHA = "480b28b143a478469fc165573526963ad5db"\nmail = "you@example.com"\n',
+               "acct.py": f'ARN = "arn:aws:iam::{fake}:role/x"\n', "dash.md": f"Account {fake[:4]}-{fake[4:8]}-{fake[8:]}\n",
+               "key.py": 'k = "' + "AK" + "IA" + "ABCDEFGHIJKLMNOP" + '"\n', "mail.md": "Contact someone" + "@" + "gmail.com\n",
+               "tok.txt": "gh" + "p_" + "a" * 36 + "\n", "pem.txt": "-----BEGIN RSA PRIVATE " + "KEY-----\n"}
+    for name, body in samples.items():
+        open(os.path.join(d, name), "w").write(body)
+    got = {os.path.basename(p_) for p_, *_ in LC.findings([os.path.join(d, n) for n in samples], fake)}
+    check("placeholders, hashes and example emails pass", "ok.py" not in got, got)
+    check("a real-looking account ID fails, with or without dashes", {"acct.py", "dash.md"} <= got, got)
+    check("access keys, tokens, private keys and personal emails fail", {"key.py", "tok.txt", "pem.txt", "mail.md"} <= got, got)
+    check("the check runs before the tests on every pull request", "leak_check.py" in open(os.path.join(HERE, "check.sh")).read())
 
     print(f"\n  {passed}/{passed + failed} passed")
     return 1 if failed else 0

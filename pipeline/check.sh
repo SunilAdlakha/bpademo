@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Stage F04: the check on every pull request to main (CodeBuild, read-only role; reported to GitHub as
 # "BPADemo check"). Changes nothing in AWS.
+#   0. No account IDs, keys, tokens or email addresses in any tracked file (pipeline/leak_check.py)
 #   1. Every offline test (no AWS calls, no model calls)
 #   2. The plan: which stages the pull request would deploy
 #   3. A dry-run of each of those stages, in staging and in production
@@ -10,6 +11,9 @@ cd "$(dirname "$0")/.."
 export AWS_REGION="${AWS_REGION:-eu-north-1}"
 say() { printf '\n%s  %s\n' "$(date -u +%H:%M:%S)" "$*"; }
 FAILED=()
+
+say "0. Nothing private in the repository"
+python3 pipeline/leak_check.py || FAILED+=("leak check")
 
 say "1. Offline tests"
 python3 data_gen/generate.py --out data >/dev/null
