@@ -103,7 +103,11 @@ for t in $TENANTS; do
   ANALYST[$t]=$(tenant_value "$t" users.analyst); APPROVER[$t]=$(tenant_value "$t" users.approver_test)
   [ -n "${ANALYST[$t]}" ] || die "${t} has no analyst test user"
   if in_s3 "data/tenant/tenant_id=${t}/" && [ "$MODE" != refresh ]; then
-    die "${t}'s data is already in s3://${DATA_BUCKET}/data/; use --refresh to upload that tenant again"
+    # A re-run for a tenant this stage released (a retried pipeline run): the same generated files go up again,
+    # the ingestion skips unchanged documents and the checks run again. Any other tenant with data is refused.
+    [ -n "$(get_param "tenants/${t}/released")" ] \
+      || die "${t}'s data is already in s3://${DATA_BUCKET}/data/ and stage 17 did not release it; use --refresh to upload that tenant again"
+    warn "${t} was released by stage 17 before: this re-run uploads the same files again"
   fi
   ok "${t}: $(tenant_value "$t" name), analyst ${ANALYST[$t]}${APPROVER[$t]:+, test approver ${APPROVER[$t]}}"
 done

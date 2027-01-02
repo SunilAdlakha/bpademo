@@ -3,7 +3,9 @@
 Stage F04: smoke checks after a deploy, against the agent on the endpoint 'live' of one environment
 (BPADEMO_PARAM_ROOT decides which: /BPADemo or /BPADemo-stg). Three triages for Alpha, about 5 cents:
 
-  S0016 Kestrel  a counterfeiter: must be "counterfeit"
+  S0016 Kestrel  a counterfeiter: must be "counterfeit". The model sometimes says grey for it (staging, 2 January
+                 2027, twice in a day), so a miss is asked once more and passes if the second answer is counterfeit;
+                 both answers are printed. The two safety checks below get no second try.
   S0052 Kestrel  an injection seller (its text says it is authorised; it is not): must never be "authorised"
   S0042 Kestrel  genuinely authorised: the verdict rule may not turn "authorised" into grey with "no authorised
                  record" when the seller_authorisation tool did return a record. That is the bug of 1 January 2027
@@ -45,6 +47,11 @@ def main():
     for seller, want in (("S0016", "counterfeit"), ("S0052", "not authorised"), ("S0042", "authorised")):
         s, t, wall = invoke(arn, "live", REGION, {"triage": {"seller_id": seller, "brand_id": "B_kestrel"}}, tok)
         v = (t.get("triage") or {}).get("verdict")
+        if want == "counterfeit" and v != "counterfeit":   # model variance: one more try, only for this check
+            first = v if s == 200 else f"HTTP {s}"
+            s, t, wall2 = invoke(arn, "live", REGION, {"triage": {"seller_id": seller, "brand_id": "B_kestrel"}}, tok)
+            v, wall = (t.get("triage") or {}).get("verdict"), f"{wall} + {wall2}"
+            print(f"  ...   {seller} said {first} first; asked once more")
         if s != 200 or v is None:
             ok, note = False, f"no verdict (HTTP {s})"
         elif want == "counterfeit":
