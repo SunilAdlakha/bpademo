@@ -59,9 +59,19 @@ def check(name, cond, detail=""):
     print(f"  {'OK  ' if cond else 'FAIL'}  {name}" + ("" if cond else f"  {detail}"))
 
 
+def base_tenants():
+    """A copy of tenants/ with only Alpha and Beta: the names the snapshot pins, whatever tenants are onboarded (F08)."""
+    d = os.path.join(tempfile.gettempdir(), f"bpademo-base-tenants-{os.getpid()}")
+    if not os.path.isdir(d):
+        import shutil
+        for t in ("t_alpha", "t_beta"):
+            shutil.copytree(os.path.join(REPO, "tenants", t), os.path.join(d, t))
+    return d
+
+
 def names(env, stub):
     e = {k: v for k, v in os.environ.items() if not k.startswith(("BPADEMO_", "AWS_"))}
-    e.update(PATH=f"{stub}:{os.environ['PATH']}", BPADEMO_ACCOUNT="")
+    e.update(PATH=f"{stub}:{os.environ['PATH']}", BPADEMO_ACCOUNT="", BPADEMO_TENANTS_DIR=base_tenants())
     if env is not None:
         e["BPADEMO_ENV"] = env
     r = subprocess.run(["bash", "-c", DUMP, "dump", REPO], capture_output=True, text=True, env=e)

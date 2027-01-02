@@ -105,8 +105,9 @@ def main():
     print("== 1. Validation")
     tenants = T.load_all()
     check("the tenants validate", T.validate(tenants) == [], T.validate(tenants))
-    check("tenants in order: t_alpha, t_beta", [t["tenant_id"] for t in tenants] == ["t_alpha", "t_beta"])
-    check("brand IDs as the data uses them", [T.brand_id(b["name"]) for t in tenants for b in t["brands"]] ==
+    check("t_alpha and t_beta come first, in order", [t["tenant_id"] for t in tenants][:2] == ["t_alpha", "t_beta"])
+    base = [t for t in tenants if t["tenant_id"] in BEFORE_TENANTS]   # onboarded tenants (F08) come after them
+    check("brand IDs as the data uses them", [T.brand_id(b["name"]) for t in base for b in t["brands"]] ==
           ["B_kestrel", "B_lumen", "B_otterly", "B_voltaro", "B_pixellane", "B_arcfield"])
 
     def broken(change):
@@ -128,23 +129,28 @@ def main():
         check(f"the validator catches {name}", broken(change) != [])
 
     print("== 2. The generator's view of the config")
-    t_map, nouns = T.as_generator_config(tenants)
+    t_map, nouns = T.as_generator_config(base)
     check("tenants and brands as they were in the code", t_map == BEFORE_TENANTS, t_map)
     check("product types as they were in the code", nouns == BEFORE_NOUNS)
 
     work = tempfile.mkdtemp(prefix="bpademo-f02-")
     try:
+        # Sections 3 and 4 use a copy of tenants/ with only Alpha and Beta, so they hold once more tenants are merged
+        tbase = os.path.join(work, "tenants_base")
+        os.makedirs(tbase)
+        for t in BEFORE_TENANTS:
+            shutil.copytree(os.path.join(HERE, t), os.path.join(tbase, t))
         print("== 3. Same data as before F02")
-        generate(os.path.join(work, "data"))
+        generate(os.path.join(work, "data"), tbase)
         sha = tree_sha(os.path.join(work, "data"))
         check("seed 42 gives the same data as before F02", sha == BEFORE_DATA_SHA, sha)
-        evidence(os.path.join(work, "data"), os.path.join(work, "evidence"))
+        evidence(os.path.join(work, "data"), os.path.join(work, "evidence"), tbase)
         esha = tree_sha(os.path.join(work, "evidence"))
         check("seed 7 gives the evidence staging holds", esha == BEFORE_EVIDENCE_SHA, esha)
 
         print("== 4. A third tenant")
         tdir = os.path.join(work, "tenants")
-        shutil.copytree(HERE, tdir, ignore=shutil.ignore_patterns("*.py", "__pycache__"))
+        shutil.copytree(tbase, tdir)
         r = subprocess.run([sys.executable, os.path.join(HERE, "new_tenant.py"), "--root", tdir, "--id", "t_gamma",
                             "--name", "Gamma Outdoor", "--brand",
                             "Fjell Trail: Tent, Sleeping Bag, Head Torch, Rucksack, Trekking Pole",
